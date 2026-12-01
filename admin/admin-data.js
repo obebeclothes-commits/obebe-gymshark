@@ -4589,6 +4589,7 @@
 
     var KEY_BAJA_COLLEGIATE_HOODIE = 'obebe_baja_collegiate_hoodie_ml_v1';
     var KEY_REVERT_OFERTA_MENOS10_AUTO = 'obebe_revert_oferta_menos10_auto_v1';
+    var KEY_LIMPIAR_OFERTA_SEMANAL_Y = 'obebe_limpiar_oferta_semanal_y_20261201b';
 
     function updateCellsEnChunks(updates, tam) {
         tam = tam || 25;
@@ -4652,6 +4653,52 @@
         }).then(function () {
             try {
                 localStorage.setItem(KEY_REVERT_OFERTA_MENOS10_AUTO, '1');
+            } catch (e) { /* ignore */ }
+            return { ok: true, aplicados: res.aplicados };
+        });
+    }
+
+    /** Vacía toda la columna Y (oferta semanal): la promo terminó. */
+    function construirLimpiarOfertaSemanalY(filas) {
+        var idx = idxInventario();
+        var colOferta = idx.ofertaSemanal != null ? idx.ofertaSemanal : 24;
+        var updates = [];
+        var aplicados = 0;
+        (filas || []).forEach(function (f) {
+            if (!f || !f.celdas) return;
+            var rowRef = f.inventarioDbId || f.filaSheet;
+            if (!rowRef) return;
+            var raw = String(f.celdas[colOferta] == null ? '' : f.celdas[colOferta]).trim();
+            if (!raw) return;
+            f.celdas[colOferta] = '';
+            f.precioOfertaSemanal = 0;
+            f.ofertaSemanal = false;
+            updates.push({ row: rowRef, col: colOferta + 1, value: '' });
+            aplicados++;
+        });
+        return { updates: updates, aplicados: aplicados };
+    }
+
+    function limpiarOfertaSemanalYUnaVez() {
+        var ya;
+        try {
+            ya = localStorage.getItem(KEY_LIMPIAR_OFERTA_SEMANAL_Y);
+        } catch (e) { ya = null; }
+        if (ya) return Promise.resolve({ ok: true, omitido: true });
+        var filas = estado.filas || [];
+        if (!filas.length) return Promise.resolve({ ok: true, aplazado: true });
+        var res = construirLimpiarOfertaSemanalY(filas);
+        if (!res.updates.length) {
+            try {
+                localStorage.setItem(KEY_LIMPIAR_OFERTA_SEMANAL_Y, String(Date.now()));
+            } catch (e) { /* ignore */ }
+            return Promise.resolve({ ok: true, aplicados: 0 });
+        }
+        return updateCellsEnChunks(res.updates, 25).then(function () {
+            return cargarInventario(true);
+        }).then(function () {
+            try {
+                localStorage.setItem(KEY_LIMPIAR_OFERTA_SEMANAL_Y, String(Date.now()));
             } catch (e) { /* ignore */ }
             return { ok: true, aplicados: res.aplicados };
         });
@@ -5530,6 +5577,7 @@
         limpiarVentasNegativasEnVentas: limpiarVentasNegativasEnVentas,
         aplicarBajaStockMayoreoCollegiateHoodie: aplicarBajaStockMayoreoCollegiateHoodie,
         revertirOfertaSemanalMenosDiezAutoUnaVez: revertirOfertaSemanalMenosDiezAutoUnaVez,
+        limpiarOfertaSemanalYUnaVez: limpiarOfertaSemanalYUnaVez,
         calcularResumen: calcularResumen,
         calcularResumenVentas: calcularResumenVentas,
         ventasPorMes: ventasPorMes,

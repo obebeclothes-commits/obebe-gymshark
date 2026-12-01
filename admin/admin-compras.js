@@ -1143,6 +1143,17 @@
         try { return !!localStorage.getItem(KEY_QUITAR_VERDE_TODO); } catch (e) { return false; }
     }
 
+    function hayEarlyAccessLocal() {
+        if (filas.some(function (f) { return f && (f.earlyAccess || f.earlyAccessEn); })) return true;
+        if (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.leerTodos) {
+            try {
+                var map = ObebeComprasEarlyStore.leerTodos() || {};
+                if (Object.keys(map).length) return true;
+            } catch (e) { /* ignore */ }
+        }
+        return false;
+    }
+
     /** Quita flags verdes de filas + EarlyStore (sin one-shot). */
     function stripEarlyAccessLocal(opts) {
         opts = opts || {};
@@ -1160,17 +1171,20 @@
             if (ObebeComprasEarlyStore.reemplazarRefs) ObebeComprasEarlyStore.reemplazarRefs([]);
             else if (refs.length) ObebeComprasEarlyStore.quitarRefs(refs);
         }
-        if (opts.persistir !== false) persistir();
+        if (opts.persistir !== false && n > 0) persistir();
         return n;
     }
 
     /**
      * Por ahora: sin early access verde.
-     * Si la KEY ya existe, igual re-aplica strip (evita que sync/pedidos vuelvan a pintar verdes).
+     * No dispara evento ni re-pinta si ya está limpio (evita bucle mount ↔ early-access).
      */
     function desmarcarTodoVerdeEarlyAccess(root) {
         var yaHecho = false;
         try { yaHecho = !!localStorage.getItem(KEY_QUITAR_VERDE_TODO); } catch (e0) { /* ignore */ }
+        if (yaHecho && !hayEarlyAccessLocal()) {
+            return Promise.resolve({ ok: true, omitido: true, n: 0 });
+        }
         var clearTs = Date.now();
         var n = stripEarlyAccessLocal({ persistir: true });
         if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.marcarEarlyClearLocal) {
@@ -1182,13 +1196,10 @@
         try { localStorage.setItem('obebe_compras_reparo_verdes_undo_20261127c', 'replaced'); } catch (e2) { /* */ }
         if (n) {
             aviso = 'Se quitó el marcado verde (early access) de Compras.';
+            if (root) pintar(root);
+            /* No disparar obebe-compras-early-access aquí: remonta Compras y trababa el navegador. */
         } else if (!yaHecho) {
             aviso = 'Early access desmarcado (nada estaba en verde).';
-        }
-        document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
-        if (root) pintar(root);
-        if (yaHecho && !n) {
-            return Promise.resolve({ ok: true, omitido: true, n: 0 });
         }
         var pushEarly = (global.ObebeAdminMayoreoCloud &&
             ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty)

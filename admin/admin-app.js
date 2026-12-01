@@ -455,7 +455,16 @@
             if (!soloMayoreo && (d.lineasMayoreo || []).length) {
                 importarMayoreoSheetAlStore(null);
             }
-            if (!soloMayoreo && ObebeAdminData.revertirOfertaSemanalMenosDiezAutoUnaVez) {
+            if (!soloMayoreo && ObebeAdminData.limpiarOfertaSemanalYUnaVez) {
+                ObebeAdminData.limpiarOfertaSemanalYUnaVez().then(function (r) {
+                    if (r && r.aplicados > 0) {
+                        return ObebeAdminData.cargarTodo(true).then(function (fresh) {
+                            datosCache = fresh;
+                            if (vistaActual) renderModulo(vistaActual);
+                        });
+                    }
+                }).catch(function () { /* ignore */ });
+            } else if (!soloMayoreo && ObebeAdminData.revertirOfertaSemanalMenosDiezAutoUnaVez) {
                 ObebeAdminData.revertirOfertaSemanalMenosDiezAutoUnaVez().then(function (r) {
                     if (r && r.aplicados > 0) {
                         return ObebeAdminData.cargarTodo(true).then(function (fresh) {
