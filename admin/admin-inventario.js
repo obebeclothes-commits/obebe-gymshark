@@ -882,15 +882,15 @@
 
     function htmlPagerInventario(pack) {
         if (!pack || pack.total <= INV_PAGE_SIZE) return '';
-        var desde = pack.total ? (pack.start + 1) : 0;
-        var hasta = pack.end;
         return '<div class="admin-inv-pager" role="navigation" aria-label="Paginación inventario">' +
+            '<div class="admin-inv-pager-btns">' +
             '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" data-inv-page="prev"' +
             (pack.page <= 0 ? ' disabled' : '') + '>Anterior</button>' +
-            '<span class="admin-muted-text admin-inv-pager-info">Mostrando ' + desde + '–' + hasta +
-            ' de ' + pack.total + ' (página ' + (pack.page + 1) + ' de ' + (pack.maxPage + 1) + ')</span>' +
             '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" data-inv-page="next"' +
-            (pack.page >= pack.maxPage ? ' disabled' : '') + '>Siguiente</button></div>';
+            (pack.page >= pack.maxPage ? ' disabled' : '') + '>Siguiente</button>' +
+            '</div>' +
+            '<span class="admin-muted-text admin-inv-pager-info">página ' + (pack.page + 1) +
+            ' de ' + (pack.maxPage + 1) + '</span></div>';
     }
 
     function mensajeLimiteRender(pack) {
@@ -969,8 +969,7 @@
         return mensajeLimiteRender(pack) +
             '<div class="' + scrollCls + '">' +
             '<table class="admin-table admin-inv-grid' + (edit ? ' admin-inv-grid--edit' : '') + '"><thead>' + headLetters + headSheet +
-            '</thead><tbody>' + (tbody || '<tr><td colspan="' + colSpan + '">Sin filas</td></tr>') + '</tbody></table></div>' +
-            mensajeLimiteRender(pack);
+            '</thead><tbody>' + (tbody || '<tr><td colspan="' + colSpan + '">Sin filas</td></tr>') + '</tbody></table></div>';
     }
 
     function actualizarAvisoLimiteRender(mount, pack) {
@@ -980,16 +979,16 @@
             pagers.forEach(function (el) { el.remove(); });
             return;
         }
-        if (!pagers.length) {
-            mount.innerHTML = html + mount.innerHTML + html;
-            return;
-        }
         var tmp = document.createElement('div');
         tmp.innerHTML = html;
         var fresh = tmp.firstChild;
-        pagers.forEach(function (el) {
-            el.replaceWith(fresh.cloneNode(true));
-        });
+        if (!pagers.length) {
+            mount.insertBefore(fresh, mount.firstChild);
+            return;
+        }
+        pagers[0].replaceWith(fresh);
+        var i;
+        for (i = 1; i < pagers.length; i++) pagers[i].remove();
     }
 
     function refreshGrid(container, onReload) {

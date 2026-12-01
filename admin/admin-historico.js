@@ -2,7 +2,7 @@
     'use strict';
 
     var AGOTADOS_SEARCH_DEBOUNCE_MS = 280;
-    var AGOTADOS_RENDER_MAX = 200;
+    var AGOTADOS_PAGE_SIZE = 100;
 
     function esc(s) {
         return String(s || '')
@@ -69,6 +69,7 @@
         var filtro = '';
         var searchTimer = null;
         var baseAgotadas = null;
+        var paginaAg = 0;
 
         function reconstruirBase() {
             var list = ordenarAgotadas(filasAgotadasDesde(filasVivas()));
@@ -80,6 +81,37 @@
         function listaFiltrada() {
             if (!baseAgotadas) reconstruirBase();
             return filtrarAgotados(baseAgotadas, filtro);
+        }
+
+        function packPaginaAgotados(listAll) {
+            var total = (listAll || []).length;
+            var maxPage = Math.max(0, Math.ceil(total / AGOTADOS_PAGE_SIZE) - 1);
+            if (paginaAg > maxPage) paginaAg = maxPage;
+            if (paginaAg < 0) paginaAg = 0;
+            var start = paginaAg * AGOTADOS_PAGE_SIZE;
+            var end = Math.min(start + AGOTADOS_PAGE_SIZE, total);
+            return {
+                listAll: listAll || [],
+                list: (listAll || []).slice(start, end),
+                page: paginaAg,
+                maxPage: maxPage,
+                total: total,
+                start: start,
+                end: end
+            };
+        }
+
+        function htmlPagerAgotados(pack) {
+            if (!pack || pack.total <= AGOTADOS_PAGE_SIZE) return '';
+            return '<div class="admin-inv-pager" role="navigation" aria-label="Paginación agotados">' +
+                '<div class="admin-inv-pager-btns">' +
+                '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" data-ag-page="prev"' +
+                (pack.page <= 0 ? ' disabled' : '') + '>Anterior</button>' +
+                '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" data-ag-page="next"' +
+                (pack.page >= pack.maxPage ? ' disabled' : '') + '>Siguiente</button>' +
+                '</div>' +
+                '<span class="admin-muted-text admin-inv-pager-info">página ' + (pack.page + 1) +
+                ' de ' + (pack.maxPage + 1) + '</span></div>';
         }
 
         function filaThumbHtml(r) {
@@ -102,46 +134,51 @@
                 'onerror="typeof adminMayoreoImgFallback===\'function\'&&adminMayoreoImgFallback(this)">';
         }
 
+        function actualizarConteoAgotados(pack) {
+            var cnt = container.querySelector('#adminAgotadosCount');
+            if (!cnt) return;
+            var titulo = opts.modoMayoreo ? ' en tu inventario' : '';
+            cnt.textContent = pack.total + ' artículo(s) agotado(s)' + titulo;
+        }
+
         function pintarTbody() {
-            var wrap = container.querySelector('#adminAgotadosTable .admin-table-wrap tbody');
-            if (!wrap) {
+            var tableHost = container.querySelector('#adminAgotadosTable');
+            var wrap = tableHost && tableHost.querySelector('.admin-table-wrap tbody');
+            if (!tableHost || !wrap) {
                 pintarCompleto();
                 return;
             }
-            var listAll = listaFiltrada();
-            var trunc = listAll.length > AGOTADOS_RENDER_MAX;
-            var list = trunc ? listAll.slice(0, AGOTADOS_RENDER_MAX) : listAll;
-            var tbody = list.map(filaAgotadaHtml).join('');
+            var pack = packPaginaAgotados(listaFiltrada());
+            var tbody = pack.list.map(filaAgotadaHtml).join('');
             wrap.innerHTML = tbody || '<tr><td colspan="9">No hay artículos agotados.</td></tr>';
-
-            var cnt = document.getElementById('adminAgotadosCount');
-            if (cnt) {
-                var extra = trunc ? ' (mostrando ' + AGOTADOS_RENDER_MAX + ' — acota la búsqueda)' : '';
-                var titulo = opts.modoMayoreo ? ' en tu inventario' : '';
-                cnt.textContent = listAll.length + ' artículo(s) agotado(s)' + titulo + extra;
+            var pagerHtml = htmlPagerAgotados(pack);
+            var pagerEl = tableHost.querySelector('.admin-inv-pager');
+            if (!pagerHtml) {
+                if (pagerEl) pagerEl.remove();
+            } else if (pagerEl) {
+                var tmp = document.createElement('div');
+                tmp.innerHTML = pagerHtml;
+                pagerEl.replaceWith(tmp.firstChild);
+            } else {
+                tableHost.insertAdjacentHTML('afterbegin', pagerHtml);
             }
+            actualizarConteoAgotados(pack);
         }
 
         function pintarCompleto() {
-            var listAll = listaFiltrada();
-            var trunc = listAll.length > AGOTADOS_RENDER_MAX;
-            var list = trunc ? listAll.slice(0, AGOTADOS_RENDER_MAX) : listAll;
-            var tbody = list.map(filaAgotadaHtml).join('');
-
-            var tableHost = document.getElementById('adminAgotadosTable');
+            var pack = packPaginaAgotados(listaFiltrada());
+            var tbody = pack.list.map(filaAgotadaHtml).join('');
+            var tableHost = container.querySelector('#adminAgotadosTable');
             if (tableHost) {
                 tableHost.innerHTML =
+                    htmlPagerAgotados(pack) +
                     '<div class="admin-table-wrap admin-agotados-scroll"><table class="admin-table"><thead><tr>' +
                     '<th>Foto</th><th>Ref</th><th>Nombre</th><th>Talla</th><th>Color</th><th>Marca</th>' +
                     '<th>Stock actual</th><th>Nuevo stock</th><th></th></tr></thead><tbody>' +
                     (tbody || '<tr><td colspan="9">No hay artículos agotados.</td></tr>') +
                     '</tbody></table></div>';
             }
-            var cnt = document.getElementById('adminAgotadosCount');
-            if (cnt) {
-                var extra = trunc ? ' (mostrando ' + AGOTADOS_RENDER_MAX + ' — acota la búsqueda)' : '';
-                cnt.textContent = listAll.length + ' artículo(s) agotado(s)' + extra;
-            }
+            actualizarConteoAgotados(pack);
         }
 
         function refrescarDesde(optsIn) {
@@ -188,12 +225,29 @@
         reconstruirBase();
         pintarCompleto();
 
-        var searchEl = document.getElementById('adminAgotadosSearch');
+        var searchEl = container.querySelector('#adminAgotadosSearch');
         if (searchEl) {
             searchEl.addEventListener('input', function (e) {
                 filtro = e.target.value;
+                paginaAg = 0;
                 if (searchTimer) clearTimeout(searchTimer);
                 searchTimer = setTimeout(pintarTbody, AGOTADOS_SEARCH_DEBOUNCE_MS);
+            });
+        }
+
+        if (!container._obebeAgotadosPager) {
+            container._obebeAgotadosPager = true;
+            container.addEventListener('click', function (ev) {
+                var btn = ev.target.closest('[data-ag-page]');
+                if (!btn || !container.contains(btn) || btn.disabled) return;
+                var dir = btn.getAttribute('data-ag-page');
+                var pack = packPaginaAgotados(listaFiltrada());
+                if (dir === 'prev' && pack.page > 0) paginaAg = pack.page - 1;
+                else if (dir === 'next' && pack.page < pack.maxPage) paginaAg = pack.page + 1;
+                else return;
+                pintarTbody();
+                var sc = container.querySelector('.admin-agotados-scroll');
+                if (sc) sc.scrollTop = 0;
             });
         }
 

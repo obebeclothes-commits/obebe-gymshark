@@ -4925,6 +4925,24 @@ body.admin-mayoreo-envio-lock {
     margin-top: 1.25rem;
 }
 
+.admin-inv-pager {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.35rem 0 0.65rem;
+}
+
+.admin-inv-pager-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.admin-inv-pager-info {
+    font-size: 0.9rem;
+}
+
 /* Cotizador (ventas) */
 .admin-cot-wrap {
     max-width: 860px;
