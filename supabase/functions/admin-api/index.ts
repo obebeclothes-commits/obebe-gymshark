@@ -43,19 +43,38 @@ function allowedOrigins(): string[] {
     .split(",")
     .map((s) => s.trim().replace(/\/$/, ""))
     .filter(Boolean);
-  const defaults = ["https://obebe.store", "https://www.obebe.store"];
+  const defaults = [
+    "https://obebe.store",
+    "https://www.obebe.store",
+    "http://localhost:5500",
+    "http://127.0.0.1:5500",
+  ];
   return Array.from(new Set([...defaults, ...fromEnv]));
+}
+
+function originPermitido(origin: string): boolean {
+  if (!origin) return false;
+  if (allowedOrigins().includes(origin)) return true;
+  try {
+    const u = new URL(origin);
+    const host = u.hostname.toLowerCase();
+    if (host === "obebe.store" || host.endsWith(".obebe.store")) return true;
+    if (host === "localhost" || host === "127.0.0.1") return true;
+  } catch {
+    /* ignore */
+  }
+  return false;
 }
 
 function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("Origin") || "";
-  const allow = allowedOrigins();
-  const ok = allow.includes(origin) ? origin : allow[0];
+  const ok = originPermitido(origin) ? origin : "https://obebe.store";
   return {
     "Access-Control-Allow-Origin": ok,
     "Access-Control-Allow-Headers":
-      "authorization, x-client-info, apikey, content-type",
+      "authorization, x-client-info, apikey, content-type, accept, prefer",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
   };
 }

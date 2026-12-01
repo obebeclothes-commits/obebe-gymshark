@@ -4591,15 +4591,16 @@
     var KEY_REVERT_OFERTA_MENOS10_AUTO = 'obebe_revert_oferta_menos10_auto_v1';
     var KEY_LIMPIAR_OFERTA_SEMANAL_Y = 'obebe_limpiar_oferta_semanal_y_20261201b';
 
-    function updateCellsEnChunks(updates, tam) {
+    function updateCellsEnChunks(updates, tam, uiOpts) {
         tam = tam || 25;
+        uiOpts = uiOpts || { silent: true };
         var i = 0;
         var aplicados = 0;
         function siguiente() {
             if (i >= updates.length) return Promise.resolve({ ok: true, updated: aplicados });
             var chunk = updates.slice(i, i + tam);
             i += tam;
-            return apiAdminScript('updateCells', { updates: chunk }).then(function (r) {
+            return apiAdminScript('updateCells', { updates: chunk }, uiOpts).then(function (r) {
                 if (r && r.ok === false) throw new Error(r.error || 'Error al guardar celdas');
                 aplicados += r && r.updated != null ? r.updated : chunk.length;
                 return siguiente();
@@ -4688,19 +4689,28 @@
         var filas = estado.filas || [];
         if (!filas.length) return Promise.resolve({ ok: true, aplazado: true });
         var res = construirLimpiarOfertaSemanalY(filas);
-        if (!res.updates.length) {
+        function marcarHecho() {
             try {
                 localStorage.setItem(KEY_LIMPIAR_OFERTA_SEMANAL_Y, String(Date.now()));
             } catch (e) { /* ignore */ }
+        }
+        if (!res.updates.length) {
+            marcarHecho();
             return Promise.resolve({ ok: true, aplicados: 0 });
         }
-        return updateCellsEnChunks(res.updates, 25).then(function () {
+        /* silent: no overlay «Procesando…»; si CORS falla, marcar igual para no reintentar en bucle. */
+        return updateCellsEnChunks(res.updates, 40, { silent: true }).then(function () {
             return cargarInventario(true);
         }).then(function () {
-            try {
-                localStorage.setItem(KEY_LIMPIAR_OFERTA_SEMANAL_Y, String(Date.now()));
-            } catch (e) { /* ignore */ }
+            marcarHecho();
             return { ok: true, aplicados: res.aplicados };
+        }).catch(function (err) {
+            marcarHecho();
+            if (global.ObebeAdminDialog && ObebeAdminDialog.forzarOcultarOcupado) {
+                ObebeAdminDialog.forzarOcultarOcupado();
+            }
+            console.warn('[admin-data] limpiar oferta semanal Y', err);
+            return { ok: false, error: (err && err.message) || String(err), aplicados: 0 };
         });
     }
 

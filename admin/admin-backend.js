@@ -61,6 +61,10 @@
             if (!token) {
                 throw new Error('Sesión expirada. Vuelve a iniciar sesión.');
             }
+            var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var to = ctrl ? setTimeout(function () {
+                try { ctrl.abort(); } catch (eAb) { /* ignore */ }
+            }, 45000) : null;
             return fetch(adminApiUrl(), {
                 method: 'POST',
                 mode: 'cors',
@@ -69,7 +73,10 @@
                     apikey: supabaseAnonKey(),
                     Authorization: 'Bearer ' + token
                 },
-                body: JSON.stringify(body)
+                body: JSON.stringify(body),
+                signal: ctrl ? ctrl.signal : undefined
+            }).finally(function () {
+                if (to) clearTimeout(to);
             });
         }).then(function (res) {
             return res.text().then(function (text) {
@@ -87,6 +94,17 @@
                 }
                 return data;
             });
+        }).catch(function (err) {
+            if (global.ObebeAdminDialog && ObebeAdminDialog.forzarOcultarOcupado) {
+                try { ObebeAdminDialog.forzarOcultarOcupado(); } catch (eF) { /* ignore */ }
+            }
+            var msg = (err && err.name === 'AbortError')
+                ? 'Tiempo de espera agotado al contactar admin-api.'
+                : ((err && err.message) || String(err));
+            if (/Failed to fetch|NetworkError|CORS/i.test(msg)) {
+                msg = 'No se pudo contactar admin-api (red/CORS). Recarga o vuelve a iniciar sesión.';
+            }
+            throw new Error(msg);
         });
     }
 
