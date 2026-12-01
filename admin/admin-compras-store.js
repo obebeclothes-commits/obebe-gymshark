@@ -74,11 +74,35 @@
         return getAll();
     }
 
+    function refsInventarioConocidas() {
+        var map = {};
+        try {
+            var st = global.ObebeAdminData && ObebeAdminData.getEstado
+                ? ObebeAdminData.getEstado()
+                : null;
+            var inv = (st && st.filas) || [];
+            var col = 0;
+            if (global.ObebeAdminData && ObebeAdminData.idxInventario) {
+                var idx = ObebeAdminData.idxInventario();
+                col = idx.imagen != null ? idx.imagen : 0;
+            }
+            inv.forEach(function (f) {
+                var r = parseInt(f && f.ref, 10);
+                if (isNaN(r) || r < 1) {
+                    r = parseInt(f && f.celdas && f.celdas[col], 10);
+                }
+                if (!isNaN(r) && r > 0) map[String(r)] = true;
+            });
+        } catch (e) { /* ignore */ }
+        return map;
+    }
+
     function absorberDetectadas(lista) {
         lista = lista || (global.OBEBE_COMPRAS_DETECTADAS || []);
         if (!Array.isArray(lista) || !lista.length) return 0;
         var todos = getAll();
         var refs = {};
+        var enInv = refsInventarioConocidas();
         todos.forEach(function (r) {
             var ref = String(r.celdas[0] || '').trim();
             if (ref) refs[ref] = true;
@@ -87,7 +111,7 @@
         lista.forEach(function (row) {
             var norm = normalizar(row);
             var ref = String(norm.celdas[0] || '').trim();
-            if (!ref || refs[ref]) return;
+            if (!ref || refs[ref] || enInv[ref]) return;
             refs[ref] = true;
             norm.actualizadoEn = Date.now();
             todos.push(norm);

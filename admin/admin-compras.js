@@ -1451,6 +1451,70 @@
         });
     }
 
+    function mapaRefsInventarioActual() {
+        var map = Object.create(null);
+        var st = global.ObebeAdminData && ObebeAdminData.getEstado ? ObebeAdminData.getEstado() : null;
+        var inv = (st && st.filas) || [];
+        var col = 0;
+        if (global.ObebeAdminData && ObebeAdminData.idxInventario) {
+            var idx = ObebeAdminData.idxInventario();
+            col = idx.imagen != null ? idx.imagen : 0;
+        }
+        inv.forEach(function (f) {
+            var r = parseInt(f && f.ref, 10);
+            if (isNaN(r) || r < 1) {
+                r = parseInt(f && f.celdas && f.celdas[col], 10);
+            }
+            if (!isNaN(r) && r > 0) map[String(r)] = true;
+        });
+        return map;
+    }
+
+    /**
+     * Lo que ya está en inventario no debe seguir en Compras.
+     * Quita esas filas del store (no solo enTienda).
+     */
+    function quitarComprasYaEnInventario() {
+        function aplicar(mapRefs) {
+            var refsQuit = [];
+            var quedan = [];
+            filas.forEach(function (f) {
+                var r = refNumeroFila(f);
+                if (!isNaN(r) && r > 0 && mapRefs[String(r)]) {
+                    refsQuit.push(r);
+                    return;
+                }
+                quedan.push(f);
+            });
+            if (!refsQuit.length) return { ok: true, quitadas: 0 };
+            filas = quedan;
+            if (global.ObebeComprasEarlyStore) ObebeComprasEarlyStore.quitarRefs(refsQuit);
+            persistir();
+            aviso = 'Se quitaron de Compras ' + refsQuit.length +
+                ' artículo(s) que ya estaban en inventario.';
+            return { ok: true, quitadas: refsQuit.length };
+        }
+        var enInv = mapaRefsInventarioActual();
+        if (Object.keys(enInv).length) {
+            return Promise.resolve(aplicar(enInv));
+        }
+        if (!global.ObebeAdminData || !ObebeAdminData.cargarInventario) {
+            return Promise.resolve({ ok: true, quitadas: 0 });
+        }
+        return ObebeAdminData.cargarInventario(false).then(function (inv) {
+            var map = Object.create(null);
+            ((inv && inv.filas) || []).forEach(function (f) {
+                var r = parseInt(f && f.ref, 10) || 0;
+                if (r < 1 && f && f.celdas) r = parseInt(f.celdas[0], 10) || 0;
+                if (r > 0) map[String(r)] = true;
+            });
+            if (!Object.keys(map).length) return { ok: true, quitadas: 0 };
+            return aplicar(map);
+        }).catch(function () {
+            return { ok: true, quitadas: 0 };
+        });
+    }
+
     function aplicarDetectadas() {
         if (global.ObebeComprasStore) {
             ObebeComprasStore.absorberDetectadas();
@@ -1460,6 +1524,14 @@
         }
         if (!filas.length && global.OBEBE_COMPRAS_DETECTADAS && global.OBEBE_COMPRAS_DETECTADAS.length) {
             filas = global.OBEBE_COMPRAS_DETECTADAS;
+        }
+        /* No reintroducir detectadas que ya viven en inventario. */
+        var enInv = mapaRefsInventarioActual();
+        if (Object.keys(enInv).length) {
+            filas = filas.filter(function (f) {
+                var r = refNumeroFila(f);
+                return isNaN(r) || r < 1 || !enInv[String(r)];
+            });
         }
     }
 
@@ -1552,6 +1624,9 @@
             try {
                 aplicarDetectadas();
                 recuperarComprasDesdeInventario().then(function () {
+                    if (sesion !== mountSesion || !container) return;
+                    return quitarComprasYaEnInventario();
+                }).then(function () {
                     if (sesion !== mountSesion || !container) return;
                     pintar(container);
                     return desmarcarTodoVerdeEarlyAccess(container);
