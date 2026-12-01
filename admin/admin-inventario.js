@@ -408,7 +408,8 @@
     function esColumnaMayusculas(colIdx) {
         var idx = idxInventarioCols();
         return colIdx === idx.nombre || colIdx === idx.talla || colIdx === idx.color ||
-            colIdx === idx.tipo || colIdx === idx.marca;
+            colIdx === idx.tipo || colIdx === idx.marca ||
+            colIdx === (idx.segmento != null ? idx.segmento : 19);
     }
 
     function colIdxArticuloInventario() {
@@ -501,9 +502,14 @@
     function aplicarCambioCelda(container, f, col, valor) {
         if (!f) return;
         if (esColumnaMayusculas(col)) valor = mayusInv(valor);
+        var idxSeg = idxInventarioCols();
+        if (col === (idxSeg.segmento != null ? idxSeg.segmento : 19)) {
+            valor = valorGeneroUi(valor);
+        }
         f.celdas[col] = valor;
         if (!f._dirty) f._dirty = {};
         f._dirty[col] = true;
+        if (col === colFotoInventario()) f._thumbHtml = null;
         syncDerived(f);
         var idx = idxInventarioCols();
         var colTotal = idx.total != null ? idx.total : 8;
@@ -543,10 +549,6 @@
             : '<span class="admin-inv-modo">Solo vista</span>';
         if (state.mayoreoInventario && state.modoEdicion) {
             modo += '<span class="admin-inv-modo-hint admin-muted-text">Solo puedes cambiar la columna H (tu precio de venta).</span>';
-        } else if (state.modoEdicion && state.mostrarAuditoriaStock) {
-            modo += '<span class="admin-inv-modo-hint admin-muted-text">Columna Z: notas de auditoría. Clic en encabezado Z para ordenar (vacíos al final).</span>';
-        } else if (state.mostrarAuditoriaStock && !state.mayoreoInventario) {
-            modo += '<span class="admin-inv-modo-hint admin-muted-text">Clic en columna Z para ordenar (▼ Z→A, vacíos al final).</span>';
         }
 
         var acciones = '';
@@ -588,8 +590,8 @@
             '<input type="search" class="admin-search" id="adminInvSearch" placeholder="Buscar…" value="' + esc(state.filtro) + '">' +
             '<div class="admin-inv-genero" role="group" aria-label="Filtrar por género">' +
             btnGenero('', 'Todos') +
-            btnGenero('Hombre', 'Hombre') +
-            btnGenero('Mujer', 'Mujer') +
+            btnGenero('HOMBRE', 'HOMBRE') +
+            btnGenero('MUJER', 'MUJER') +
             '</div>' +
             (function () {
                 var tipoLbl =
@@ -700,23 +702,42 @@
     }
 
     function renderCeldaThumb(f) {
-        var cands = ObebeAdminData.candidatosImagenInventarioAdmin
-            ? ObebeAdminData.candidatosImagenInventarioAdmin(f)
-            : [];
-        if (!cands.length) {
-            var url = ObebeAdminData.urlImagenFilaInventario(f);
-            if (url && ObebeAdminData.candidatosUrlImagenAdmin) {
-                cands = ObebeAdminData.candidatosUrlImagenAdmin(url);
-            } else if (url) {
-                cands = [url];
-            }
+        if (f && f._thumbHtml) return f._thumbHtml;
+        var url = ObebeAdminData.urlImagenFilaInventario
+            ? ObebeAdminData.urlImagenFilaInventario(f)
+            : '';
+        var html;
+        if (!url) {
+            html = '<span class="admin-mayoreo-thumb-empty admin-inv-thumb"></span>';
+        } else {
+            html = '<img src="' + esc(url) + '" alt="" class="admin-inv-thumb" loading="lazy" decoding="async">';
         }
-        if (!cands.length) {
-            return '<span class="admin-mayoreo-thumb-empty admin-inv-thumb"></span>';
+        if (f) f._thumbHtml = html;
+        return html;
+    }
+
+    function htmlSelectApartadoInventario(f, colIdx, qtyAb, maxStock) {
+        var max = Math.max(0, Math.floor(maxStock || 0));
+        var cur = qtyAb > 0 ? qtyAb : 0;
+        if (cur > max) cur = max;
+        var opts = '<option value="">0</option>';
+        var i;
+        for (i = 1; i <= max; i++) {
+            opts += '<option value="' + i + '"' + (cur === i ? ' selected' : '') + '>' + i + '</option>';
         }
-        return '<img src="' + esc(cands[0]) + '" alt="" class="admin-inv-thumb" loading="lazy" decoding="async" ' +
-            'data-candidate-step="0" data-candidates="' + esc(cands.join('|')) + '" ' +
-            'onerror="typeof adminMayoreoImgFallback===\'function\'&&adminMayoreoImgFallback(this)">';
+        return '<td class="admin-compras-apartado-td">' +
+            '<select class="admin-inv-apartado-qty admin-compras-apartado-qty" data-key="' +
+            esc(keyFila(f)) + '" data-col="' + colIdx + '"' +
+            (max < 1 ? ' disabled' : '') +
+            ' title="Piezas apartadas (máx. ' + max + ')">' + opts + '</select></td>';
+    }
+
+    function valorGeneroUi(val) {
+        var n = normSegmentoInv(val);
+        var u = String(n || val || '').trim().toUpperCase();
+        if (u === 'MUJER' || /MUJ/.test(u) || u === 'F' || u === 'WOMEN') return 'MUJER';
+        if (u === 'HOMBRE' || /HOMB/.test(u) || u === 'M' || u === 'MEN') return 'HOMBRE';
+        return '';
     }
 
     function colPrecioInventario() {
@@ -752,10 +773,9 @@
                     (qtyAb > 0 ? '<span class="admin-tag admin-tag-warn">' + esc(String(qtyAb)) + '</span>' : '—') +
                     '</td>';
             }
-            return '<td class="admin-compras-apartado-td">' +
-                '<input type="number" class="admin-inv-apartado-qty admin-compras-apartado-qty" data-key="' +
-                esc(keyFila(f)) + '" data-col="' + colIdx + '" min="0" step="1" value="' +
-                (qtyAb > 0 ? qtyAb : '') + '" placeholder="0" title="Piezas apartadas" inputmode="numeric"></td>';
+            var stockAbMax = parseInt(String((f.celdas && f.celdas[idx.stock != null ? idx.stock : 2]) || '0'), 10) || 0;
+            if (stockAbMax < 0) stockAbMax = 0;
+            return htmlSelectApartadoInventario(f, colIdx, qtyAb, stockAbMax);
         }
         if (colIdx === colAa && /apartado/i.test(String(val || '').trim())) {
             return '<td><span class="admin-tag admin-tag-warn">Apartado</span></td>';
@@ -785,6 +805,14 @@
             if (colIdx === (idx.marca != null ? idx.marca : 6)) {
                 return renderCeldaSelectInventario(f, colIdx, listas ? listas.marcas : listaMarcasInventario());
             }
+            if (colIdx === (idx.segmento != null ? idx.segmento : 19)) {
+                var genOpts = [{ v: 'HOMBRE', label: 'HOMBRE' }, { v: 'MUJER', label: 'MUJER' }];
+                var savedGen = f.celdas[colIdx];
+                f.celdas[colIdx] = valorGeneroUi(val);
+                var htmlGen = renderCeldaSelectInventario(f, colIdx, genOpts);
+                f.celdas[colIdx] = savedGen;
+                return htmlGen;
+            }
             if (esColumnaAuditoria(colIdx)) {
                 var audVal = esVacioONa(val) ? '' : val;
                 return '<td class="admin-inv-auditoria-td"><textarea class="admin-inv-cell admin-inv-auditoria" rows="2" ' +
@@ -809,7 +837,8 @@
         var edit = state.modoEdicion;
         state._renderCtx = {
             edit: edit,
-            omitThumbs: false
+            /* En vista: miniatura simple (1 URL). En edición con muchas filas se omiten. */
+            omitThumbs: !!(edit && visTotal > 120)
         };
         if (edit) prepararListasRenderInventario();
     }
@@ -953,7 +982,18 @@
         actualizarConteoExistencia(container);
     }
 
-    function refreshUi(container, onReload) {
+    function syncFiltroGeneroUi(container) {
+        container.querySelectorAll('[data-inv-genero]').forEach(function (btn) {
+            var v = btn.getAttribute('data-inv-genero') || '';
+            var activo = (state.filtroGenero || '') === v;
+            btn.classList.toggle('is-active', activo);
+            btn.setAttribute('aria-pressed', activo ? 'true' : 'false');
+        });
+        actualizarConteoExistencia(container);
+    }
+
+    function refreshUi(container, onReload, opts) {
+        opts = opts || {};
         var wrap = container.querySelector('.admin-inv-wrap');
         if (!wrap) return;
         wrap.className = 'admin-inv-wrap' + (state.modoEdicion ? ' admin-inv-wrap--edit' : '');
@@ -961,7 +1001,7 @@
             '<div id="adminInvToolbarMount">' + renderToolbar() + '</div>' +
             '<div id="adminInvGridMount">' + renderGrid() + '</div>';
         bindEvents(container, onReload);
-        if (!state.soloLectura) mountSeccionAgotados(container, onReload);
+        if (!state.soloLectura && !opts.skipAgotados) mountSeccionAgotados(container, onReload);
     }
 
     function ciclarOrdenAuditoria() {
@@ -1073,7 +1113,8 @@
             btn.addEventListener('click', function () {
                 state.filtroGenero = btn.getAttribute('data-inv-genero') || '';
                 invalidarCacheFilasVisibles();
-                refreshUi(container, onReload);
+                syncFiltroGeneroUi(container);
+                refreshGrid(container, onReload);
             });
         });
         var tipoEl = container.querySelector('#adminInvTipo');
@@ -1081,7 +1122,8 @@
             tipoEl.addEventListener('change', function () {
                 state.filtroTipo = tipoEl.value || '';
                 invalidarCacheFilasVisibles();
-                refreshUi(container, onReload);
+                refreshGrid(container, onReload);
+                actualizarConteoExistencia(container);
             });
         }
         var btnEdit = container.querySelector('#adminInvEdit');
@@ -1219,6 +1261,12 @@
         if (ObebeAdminData.normalizarMarca) f.marca = ObebeAdminData.normalizarMarca(f.marca);
         f.marca = mayusInv(f.marca);
         f.celdas[colMarca] = f.marca;
+        var colSeg = idx.segmento != null ? idx.segmento : 19;
+        var genSync = valorGeneroUi(f.celdas[colSeg]);
+        if (genSync) {
+            f.celdas[colSeg] = genSync;
+            f.segmento = genSync;
+        }
         recalcularTotalFila(f);
         f._invBlob = null;
     }

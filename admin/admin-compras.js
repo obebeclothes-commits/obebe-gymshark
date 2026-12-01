@@ -13,7 +13,38 @@
     var editandoZona = null;
     var mountSesion = 0;
     var aviso = '';
+    var avisoTimer = null;
     var subiendo = false;
+
+    function setAvisoTemporal(msg, root, ms) {
+        aviso = msg || '';
+        if (avisoTimer) {
+            clearTimeout(avisoTimer);
+            avisoTimer = null;
+        }
+        if (root) pintar(root);
+        if (!msg) return;
+        avisoTimer = setTimeout(function () {
+            aviso = '';
+            avisoTimer = null;
+            if (root) pintar(root);
+        }, ms || 4000);
+    }
+
+    function htmlSelectApartadoPiezas(f, qty, maxStock) {
+        var max = Math.max(0, Math.floor(maxStock || 0));
+        var cur = qty > 0 ? qty : 0;
+        if (cur > max) cur = max;
+        var opts = '<option value="">0</option>';
+        var i;
+        for (i = 1; i <= max; i++) {
+            opts += '<option value="' + i + '"' + (cur === i ? ' selected' : '') + '>' + i + '</option>';
+        }
+        return '<td class="admin-compras-apartado-td">' +
+            '<select class="admin-compras-apartado-qty" data-id="' + esc(f.id) + '"' +
+            (max < 1 ? ' disabled' : '') +
+            ' title="Piezas apartadas (máx. ' + max + ')">' + opts + '</select></td>';
+    }
 
     function esc(s) {
         return String(s || '')
@@ -339,14 +370,7 @@
 
     function renderCeldaCompras(f, c, editActivo) {
         if (c === COL_AB_APARTADO) {
-            var qty = cantidadApartadoFila(f);
-            var maxStock = stockFilaCompras(f);
-            return '<td class="admin-compras-apartado-td">' +
-                '<input type="number" class="admin-compras-apartado-qty" data-id="' + esc(f.id) + '"' +
-                ' min="0"' + (maxStock > 0 ? ' max="' + maxStock + '"' : '') +
-                ' step="1" value="' + (qty > 0 ? qty : '') + '"' +
-                ' placeholder="0" title="Piezas apartadas (no salen en la web)"' +
-                ' inputmode="numeric"></td>';
+            return htmlSelectApartadoPiezas(f, cantidadApartadoFila(f), stockFilaCompras(f));
         }
         if (c === COL_AA_APARTADO) {
             var txtAa = celdaApartadoMarcada(f)
@@ -391,6 +415,17 @@
             if (c === idx.marca) {
                 return patchHtmlSelectGrid(Ui.htmlCeldaSelectGrid({
                     rowKey: f.id, colIdx: c, lista: Ui.listaMarcasCatalogo(todasFilasCatalogo()), valor: val
+                }), f.id);
+            }
+            if (c === (idx.segmento != null ? idx.segmento : 19)) {
+                var genUi = String(val || '').trim().toUpperCase();
+                if (/MUJ/.test(genUi) || genUi === 'F' || genUi === 'WOMEN') genUi = 'MUJER';
+                else if (/HOMB/.test(genUi) || genUi === 'M' || genUi === 'MEN') genUi = 'HOMBRE';
+                else if (genUi !== 'HOMBRE' && genUi !== 'MUJER') genUi = '';
+                return patchHtmlSelectGrid(Ui.htmlCeldaSelectGrid({
+                    rowKey: f.id, colIdx: c,
+                    lista: [{ v: 'HOMBRE', label: 'HOMBRE' }, { v: 'MUJER', label: 'MUJER' }],
+                    valor: genUi
                 }), f.id);
             }
         }
@@ -1349,8 +1384,8 @@
         }
         persistir();
         editandoZona = null;
-        aviso = 'Se publicaron ' + n + ' artículo(s) en inventario. Salieron de Compras.';
         document.dispatchEvent(new CustomEvent('obebe-compras-a-inventario'));
+        return n;
     }
 
     /**
@@ -1386,9 +1421,7 @@
             ObebeComprasEarlyStore.reemplazarRefs([]);
         }
         try { localStorage.setItem(KEY_VACIAR_COMPRAS_SUBIDAS, String(Date.now())); } catch (e1) { /* */ }
-        aviso = n
-            ? ('Se vació Compras (' + n + ' artículo(s) ya subidos a inventario). No volverán a aparecer.')
-            : 'Compras ya estaba vacía.';
+        aviso = '';
         return Promise.resolve({ ok: true, quitadas: n });
     }
 
@@ -1510,12 +1543,16 @@
             });
             pintar(root);
             enviarAlInventario(payload).then(function () {
-                marcarComprasPublicadasEnTienda(candidatas);
-                pintar(root);
-            }).catch(function (err) {
-                aviso = (err && err.message) || 'No se pudo subir al inventario.';
-            }).then(function () {
+                var nPub = marcarComprasPublicadasEnTienda(candidatas);
                 subiendo = false;
+                setAvisoTemporal(
+                    'Se vació Compras (' + nPub + ' artículo(s) ya subidos a inventario).',
+                    root,
+                    4000
+                );
+            }).catch(function (err) {
+                subiendo = false;
+                aviso = (err && err.message) || 'No se pudo subir al inventario.';
                 pintar(root);
             });
         });
