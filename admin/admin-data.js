@@ -4165,15 +4165,22 @@
     function actualizarVentaLinea(ventaId, campos) {
         var id = parseInt(ventaId, 10);
         if (!id) return Promise.resolve({ ok: false, error: 'Venta inválida.' });
+        var refExtra = parseInt(campos && campos.ref, 10) || 0;
         campos = ventaCamposDesdeObj(campos);
+        if (refExtra > 0) {
+            campos.link = linkConMetaRef(campos.link, refExtra);
+        }
         if (escrituraLocalHabilitada()) {
             var local = ventaObjetoDesdeCampos(campos, id);
             reemplazarVentaEnEstado(id, local);
             return Promise.resolve({ ok: true, venta: local, soloLocal: true });
         }
         return apiAdminScript('updateVentaLine', { ventaId: id, venta: campos }).then(function (res) {
-            if (res.venta) reemplazarVentaEnEstado(id, res.venta);
-            return res;
+            var guardada = res && res.venta
+                ? Object.assign({}, res.venta, { filaSheet: res.venta.filaSheet || id })
+                : ventaObjetoDesdeCampos(campos, id);
+            reemplazarVentaEnEstado(id, guardada);
+            return Object.assign({}, res || {}, { ok: true, venta: guardada });
         }).catch(function (err) {
             if (!esErrorAccionVentaAntigua(err)) throw err;
             return actualizarVentaLineaLegacyApi(id, campos);
@@ -5560,6 +5567,7 @@
         filtrarFilas: filtrarFilas,
         filasPorRef: filasPorRef,
         refParaArticulo: refParaArticulo,
+        linkConMetaRef: linkConMetaRef,
         htmlRef: htmlRef,
         filtrarVentas: filtrarVentas,
         listarHistoricoInventario: listarHistoricoInventario,

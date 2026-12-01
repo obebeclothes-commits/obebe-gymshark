@@ -1060,6 +1060,7 @@
 
     function refrescarDatosTrasEditarVenta() {
         var st = ObebeAdminData.getEstado();
+        /* Primero pintar con lo ya guardado en memoria (evita que un reload lento/fallido borre el cambio). */
         datosCache.ventas = st.ventas || datosCache.ventas;
         datosCache.resumenVentas = ObebeAdminData.calcularResumenVentas(datosCache.ventas);
         datosCache.clientes = ObebeAdminData.calcularPerfilesClientes(datosCache.ventas);
@@ -1069,19 +1070,25 @@
             if (vistaActual === 'inventario' && typeof pintarInv === 'function') pintarInv();
             remountRetailRegistrarVenta();
         }
+        repintarTablasVentas();
         if (ObebeAdminData.usarSupabase && ObebeAdminData.usarSupabase()) {
             return ObebeAdminData.cargarVentas(true).then(function (p) {
-                datosCache.ventas = p.ventas;
-                datosCache.resumenVentas = p.resumenVentas;
-                datosCache.clientes = p.clientes || datosCache.clientes;
+                if (p && Array.isArray(p.ventas)) {
+                    datosCache.ventas = p.ventas;
+                    datosCache.resumenVentas = p.resumenVentas || ObebeAdminData.calcularResumenVentas(p.ventas);
+                    datosCache.clientes = p.clientes || datosCache.clientes;
+                }
+                repintarTablasVentas();
                 return ObebeAdminData.cargarInventario(true).then(function (inv) {
-                    datosCache.filas = inv.filas;
-                    datosCache.resumen = ObebeAdminData.calcularResumen(inv.filas);
-                    repintarTablasVentas();
-                });
+                    if (inv && inv.filas) {
+                        datosCache.filas = inv.filas;
+                        datosCache.resumen = ObebeAdminData.calcularResumen(inv.filas);
+                    }
+                }).catch(function () { /* ignore */ });
+            }).catch(function () {
+                /* Si falla red/CORS, se mantienen los cambios locales ya pintados. */
             });
         }
-        repintarTablasVentas();
         return Promise.resolve();
     }
 

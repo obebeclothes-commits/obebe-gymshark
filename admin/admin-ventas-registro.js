@@ -238,6 +238,11 @@
     }
 
     function leerCamposModal() {
+        var link = getVal('vrLink').trim();
+        var ref = parseInt(getVal('vrRef'), 10) || 0;
+        if (ObebeAdminData && ObebeAdminData.linkConMetaRef) {
+            link = ObebeAdminData.linkConMetaRef(link, ref);
+        }
         return {
             fechaRaw: getVal('vrFecha').trim(),
             nombre: getVal('vrNombre').trim(),
@@ -250,8 +255,9 @@
             vendedor: getVal('vrVendedor').trim(),
             cuenta: getVal('vrCuenta').trim(),
             redSocial: getVal('vrRed').trim(),
-            link: getVal('vrLink').trim(),
-            telefono: getVal('vrTel').trim()
+            link: link,
+            telefono: getVal('vrTel').trim(),
+            ref: ref > 0 ? ref : 0
         };
     }
 

@@ -1299,6 +1299,36 @@
         });
     }
 
+    var KEY_REFS_PUBLICADAS = 'obebe_compras_refs_publicadas_v1';
+    var KEY_VACIAR_COMPRAS_SUBIDAS = 'obebe_compras_vaciar_ya_subidas_20261201e';
+
+    function leerRefsPublicadas() {
+        try {
+            var raw = localStorage.getItem(KEY_REFS_PUBLICADAS);
+            var o = raw ? JSON.parse(raw) : {};
+            return o && typeof o === 'object' ? o : {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function marcarRefsPublicadas(refs) {
+        var map = leerRefsPublicadas();
+        var t = Date.now();
+        (refs || []).forEach(function (r) {
+            var n = parseInt(r, 10);
+            if (!isNaN(n) && n > 0) map[String(n)] = t;
+        });
+        try { localStorage.setItem(KEY_REFS_PUBLICADAS, JSON.stringify(map)); } catch (e) { /* */ }
+        return map;
+    }
+
+    function refYaPublicada(ref) {
+        var n = parseInt(ref, 10);
+        if (isNaN(n) || n < 1) return false;
+        return !!leerRefsPublicadas()[String(n)];
+    }
+
     function marcarComprasPublicadasEnTienda(subset) {
         var ids = {};
         (subset || []).forEach(function (f) { ids[f.id] = true; });
@@ -1313,6 +1343,7 @@
             if (!isNaN(r) && r > 0) refs.push(r);
             return false;
         });
+        if (refs.length) marcarRefsPublicadas(refs);
         if (global.ObebeComprasEarlyStore && refs.length) {
             ObebeComprasEarlyStore.quitarRefs(refs);
         }
@@ -1320,6 +1351,45 @@
         editandoZona = null;
         aviso = 'Se publicaron ' + n + ' artículo(s) en inventario. Salieron de Compras.';
         document.dispatchEvent(new CustomEvent('obebe-compras-a-inventario'));
+    }
+
+    /**
+     * Una vez: vacía Compras (ya se subieron a inventario) y recuerda las refs
+     * para que detectadas/sync no las vuelvan a meter.
+     */
+    function vaciarComprasYaSubidas() {
+        try {
+            if (localStorage.getItem(KEY_VACIAR_COMPRAS_SUBIDAS)) {
+                return Promise.resolve({ ok: true, omitido: true });
+            }
+        } catch (e0) { /* ignore */ }
+        var refs = [];
+        filas.forEach(function (f) {
+            var r = refNumeroFila(f);
+            if (!isNaN(r) && r > 0) refs.push(r);
+        });
+        var det = global.OBEBE_COMPRAS_DETECTADAS || [];
+        var col = idxCols().imagen != null ? idxCols().imagen : 0;
+        det.forEach(function (row) {
+            var c = row.celdas || row;
+            var r = parseInt(c[col], 10);
+            if (!isNaN(r) && r > 0) refs.push(r);
+        });
+        marcarRefsPublicadas(refs);
+        var n = filas.length;
+        filas = [];
+        if (global.ObebeComprasStore) {
+            ObebeComprasStore.reemplazar([]);
+            filas = ObebeComprasStore.getAll();
+        }
+        if (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.reemplazarRefs) {
+            ObebeComprasEarlyStore.reemplazarRefs([]);
+        }
+        try { localStorage.setItem(KEY_VACIAR_COMPRAS_SUBIDAS, String(Date.now())); } catch (e1) { /* */ }
+        aviso = n
+            ? ('Se vació Compras (' + n + ' artículo(s) ya subidos a inventario). No volverán a aparecer.')
+            : 'Compras ya estaba vacía.';
+        return Promise.resolve({ ok: true, quitadas: n });
     }
 
     function quitarEarlyAccessNaty(root) {
@@ -1470,51 +1540,6 @@
         return map;
     }
 
-    /**
-     * Lo que ya está en inventario no debe seguir en Compras.
-     * Quita esas filas del store (no solo enTienda).
-     */
-    function quitarComprasYaEnInventario() {
-        function aplicar(mapRefs) {
-            var refsQuit = [];
-            var quedan = [];
-            filas.forEach(function (f) {
-                var r = refNumeroFila(f);
-                if (!isNaN(r) && r > 0 && mapRefs[String(r)]) {
-                    refsQuit.push(r);
-                    return;
-                }
-                quedan.push(f);
-            });
-            if (!refsQuit.length) return { ok: true, quitadas: 0 };
-            filas = quedan;
-            if (global.ObebeComprasEarlyStore) ObebeComprasEarlyStore.quitarRefs(refsQuit);
-            persistir();
-            aviso = 'Se quitaron de Compras ' + refsQuit.length +
-                ' artículo(s) que ya estaban en inventario.';
-            return { ok: true, quitadas: refsQuit.length };
-        }
-        var enInv = mapaRefsInventarioActual();
-        if (Object.keys(enInv).length) {
-            return Promise.resolve(aplicar(enInv));
-        }
-        if (!global.ObebeAdminData || !ObebeAdminData.cargarInventario) {
-            return Promise.resolve({ ok: true, quitadas: 0 });
-        }
-        return ObebeAdminData.cargarInventario(false).then(function (inv) {
-            var map = Object.create(null);
-            ((inv && inv.filas) || []).forEach(function (f) {
-                var r = parseInt(f && f.ref, 10) || 0;
-                if (r < 1 && f && f.celdas) r = parseInt(f.celdas[0], 10) || 0;
-                if (r > 0) map[String(r)] = true;
-            });
-            if (!Object.keys(map).length) return { ok: true, quitadas: 0 };
-            return aplicar(map);
-        }).catch(function () {
-            return { ok: true, quitadas: 0 };
-        });
-    }
-
     function aplicarDetectadas() {
         if (global.ObebeComprasStore) {
             ObebeComprasStore.absorberDetectadas();
@@ -1523,16 +1548,16 @@
             filas = [];
         }
         if (!filas.length && global.OBEBE_COMPRAS_DETECTADAS && global.OBEBE_COMPRAS_DETECTADAS.length) {
-            filas = global.OBEBE_COMPRAS_DETECTADAS;
-        }
-        /* No reintroducir detectadas que ya viven en inventario. */
-        var enInv = mapaRefsInventarioActual();
-        if (Object.keys(enInv).length) {
-            filas = filas.filter(function (f) {
-                var r = refNumeroFila(f);
-                return isNaN(r) || r < 1 || !enInv[String(r)];
+            filas = (global.OBEBE_COMPRAS_DETECTADAS || []).filter(function (row) {
+                var c = row.celdas || row;
+                var r = parseInt(c[0], 10);
+                return isNaN(r) || r < 1 || !refYaPublicada(r);
             });
         }
+        filas = filas.filter(function (f) {
+            var r = refNumeroFila(f);
+            return isNaN(r) || r < 1 || !refYaPublicada(r);
+        });
     }
 
     function refsParaRecuperarCompras() {
@@ -1551,8 +1576,13 @@
     }
 
     function recuperarComprasDesdeInventario() {
+        try {
+            if (localStorage.getItem(KEY_VACIAR_COMPRAS_SUBIDAS)) {
+                return Promise.resolve(false);
+            }
+        } catch (eRec) { /* ignore */ }
         if (filas.length) return Promise.resolve(false);
-        var refsBuscar = refsParaRecuperarCompras();
+        var refsBuscar = refsParaRecuperarCompras().filter(function (r) { return !refYaPublicada(r); });
         if (!refsBuscar.length) return Promise.resolve(false);
 
         function construirDesdeFilasInv(stFilas) {
@@ -1625,7 +1655,7 @@
                 aplicarDetectadas();
                 recuperarComprasDesdeInventario().then(function () {
                     if (sesion !== mountSesion || !container) return;
-                    return quitarComprasYaEnInventario();
+                    return vaciarComprasYaSubidas();
                 }).then(function () {
                     if (sesion !== mountSesion || !container) return;
                     pintar(container);
