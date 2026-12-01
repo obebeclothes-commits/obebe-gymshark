@@ -20,10 +20,11 @@
         mostrarAuditoriaStock: true,
         ordenAuditoria: null,
         _visCacheKey: '',
-        _visCache: null
+        _visCache: null,
+        paginaInv: 0
     };
 
-    var INV_RENDER_MAX = 400;
+    var INV_PAGE_SIZE = 100;
     var INV_SEARCH_DEBOUNCE_MS = 280;
     var INV_AGOTADOS_RENDER_MAX = 200;
     var invSearchTimer = null;
@@ -703,14 +704,26 @@
 
     function renderCeldaThumb(f) {
         if (f && f._thumbHtml) return f._thumbHtml;
-        var url = ObebeAdminData.urlImagenFilaInventario
-            ? ObebeAdminData.urlImagenFilaInventario(f)
-            : '';
+        var cands = ObebeAdminData.candidatosImagenInventarioAdmin
+            ? ObebeAdminData.candidatosImagenInventarioAdmin(f)
+            : [];
+        if (!cands.length) {
+            var url = ObebeAdminData.urlImagenFilaInventario
+                ? ObebeAdminData.urlImagenFilaInventario(f)
+                : '';
+            if (url && ObebeAdminData.candidatosUrlImagenAdmin) {
+                cands = ObebeAdminData.candidatosUrlImagenAdmin(url);
+            } else if (url) {
+                cands = [url];
+            }
+        }
         var html;
-        if (!url) {
+        if (!cands.length) {
             html = '<span class="admin-mayoreo-thumb-empty admin-inv-thumb"></span>';
         } else {
-            html = '<img src="' + esc(url) + '" alt="" class="admin-inv-thumb" loading="lazy" decoding="async">';
+            html = '<img src="' + esc(cands[0]) + '" alt="" class="admin-inv-thumb" loading="lazy" decoding="async" ' +
+                'data-candidate-step="0" data-candidates="' + esc(cands.join('|')) + '" ' +
+                'onerror="typeof adminMayoreoImgFallback===\'function\'&&adminMayoreoImgFallback(this)">';
         }
         if (f) f._thumbHtml = html;
         return html;
@@ -837,26 +850,51 @@
         var edit = state.modoEdicion;
         state._renderCtx = {
             edit: edit,
-            /* En vista: miniatura simple (1 URL). En edición con muchas filas se omiten. */
-            omitThumbs: !!(edit && visTotal > 120)
+            omitThumbs: false
         };
         if (edit) prepararListasRenderInventario();
     }
 
+    function resetPaginaInventario() {
+        state.paginaInv = 0;
+    }
+
     function visiblesParaRender() {
         var visAll = filasVisibles();
-        var trunc = visAll.length > INV_RENDER_MAX;
+        var total = visAll.length;
+        var maxPage = Math.max(0, Math.ceil(total / INV_PAGE_SIZE) - 1);
+        var page = Math.max(0, parseInt(state.paginaInv, 10) || 0);
+        if (page > maxPage) page = maxPage;
+        state.paginaInv = page;
+        var start = page * INV_PAGE_SIZE;
+        var end = Math.min(start + INV_PAGE_SIZE, total);
         return {
             visAll: visAll,
-            vis: trunc ? visAll.slice(0, INV_RENDER_MAX) : visAll,
-            trunc: trunc
+            vis: visAll.slice(start, end),
+            trunc: total > INV_PAGE_SIZE,
+            page: page,
+            maxPage: maxPage,
+            start: start,
+            end: end,
+            total: total
         };
     }
 
-    function mensajeLimiteRender(visAll, trunc) {
-        if (!trunc) return '';
-        return '<p class="admin-inv-render-limit admin-muted-text">Mostrando los primeros ' + INV_RENDER_MAX +
-            ' de ' + visAll.length + ' resultados. Acota la búsqueda o los filtros.</p>';
+    function htmlPagerInventario(pack) {
+        if (!pack || pack.total <= INV_PAGE_SIZE) return '';
+        var desde = pack.total ? (pack.start + 1) : 0;
+        var hasta = pack.end;
+        return '<div class="admin-inv-pager" role="navigation" aria-label="Paginación inventario">' +
+            '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" data-inv-page="prev"' +
+            (pack.page <= 0 ? ' disabled' : '') + '>Anterior</button>' +
+            '<span class="admin-muted-text admin-inv-pager-info">Mostrando ' + desde + '–' + hasta +
+            ' de ' + pack.total + ' (página ' + (pack.page + 1) + ' de ' + (pack.maxPage + 1) + ')</span>' +
+            '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" data-inv-page="next"' +
+            (pack.page >= pack.maxPage ? ' disabled' : '') + '>Siguiente</button></div>';
+    }
+
+    function mensajeLimiteRender(pack) {
+        return htmlPagerInventario(pack);
     }
 
     function renderFilasTbodyHtml(vis, edit, pick) {
@@ -928,27 +966,30 @@
         var colSpan = colsVista.length + 1 + (pick ? 1 : 0);
         var scrollCls = 'admin-inv-scroll' + (edit ? ' admin-inv-scroll--edit' : '') +
             (state.mayoreoInventario ? ' admin-inv-scroll--mayoreo' : '');
-        return mensajeLimiteRender(pack.visAll, pack.trunc) +
+        return mensajeLimiteRender(pack) +
             '<div class="' + scrollCls + '">' +
             '<table class="admin-table admin-inv-grid' + (edit ? ' admin-inv-grid--edit' : '') + '"><thead>' + headLetters + headSheet +
-            '</thead><tbody>' + (tbody || '<tr><td colspan="' + colSpan + '">Sin filas</td></tr>') + '</tbody></table></div>';
+            '</thead><tbody>' + (tbody || '<tr><td colspan="' + colSpan + '">Sin filas</td></tr>') + '</tbody></table></div>' +
+            mensajeLimiteRender(pack);
     }
 
     function actualizarAvisoLimiteRender(mount, pack) {
-        var prev = mount.querySelector('.admin-inv-render-limit');
-        if (!pack.trunc) {
-            if (prev) prev.remove();
+        var html = mensajeLimiteRender(pack);
+        var pagers = mount.querySelectorAll('.admin-inv-pager');
+        if (!html) {
+            pagers.forEach(function (el) { el.remove(); });
             return;
         }
-        var msg = 'Mostrando los primeros ' + INV_RENDER_MAX + ' de ' + pack.visAll.length +
-            ' resultados. Acota la búsqueda o los filtros.';
-        if (prev) prev.textContent = msg;
-        else {
-            var p = document.createElement('p');
-            p.className = 'admin-inv-render-limit admin-muted-text';
-            p.textContent = msg;
-            mount.insertBefore(p, mount.firstChild);
+        if (!pagers.length) {
+            mount.innerHTML = html + mount.innerHTML + html;
+            return;
         }
+        var tmp = document.createElement('div');
+        tmp.innerHTML = html;
+        var fresh = tmp.firstChild;
+        pagers.forEach(function (el) {
+            el.replaceWith(fresh.cloneNode(true));
+        });
     }
 
     function refreshGrid(container, onReload) {
@@ -976,10 +1017,29 @@
             mount.innerHTML = renderGrid();
         }
         ensureGridDelegatedEvents(container, onReload);
+        bindPagerInventario(container, onReload);
         if (global.ObebeAdminCamposUi && state.modoEdicion) {
             global.ObebeAdminCamposUi.bindSelectOtros(container);
         }
         actualizarConteoExistencia(container);
+    }
+
+    function bindPagerInventario(container, onReload) {
+        var mount = container.querySelector('#adminInvGridMount');
+        if (!mount || mount._obebeInvPagerBound) return;
+        mount._obebeInvPagerBound = true;
+        mount.addEventListener('click', function (ev) {
+            var btn = ev.target.closest('[data-inv-page]');
+            if (!btn || !mount.contains(btn) || btn.disabled) return;
+            var dir = btn.getAttribute('data-inv-page');
+            var pack = visiblesParaRender();
+            if (dir === 'prev' && pack.page > 0) state.paginaInv = pack.page - 1;
+            else if (dir === 'next' && pack.page < pack.maxPage) state.paginaInv = pack.page + 1;
+            else return;
+            refreshGrid(container, onReload);
+            var sc = mount.querySelector('.admin-inv-scroll');
+            if (sc) sc.scrollTop = 0;
+        });
     }
 
     function syncFiltroGeneroUi(container) {
@@ -1105,6 +1165,7 @@
                 state.filtro = e.target.value;
                 if (invSearchTimer) clearTimeout(invSearchTimer);
                 invSearchTimer = setTimeout(function () {
+                    resetPaginaInventario();
                     refreshGrid(container, onReload);
                 }, INV_SEARCH_DEBOUNCE_MS);
             });
@@ -1113,6 +1174,7 @@
             btn.addEventListener('click', function () {
                 state.filtroGenero = btn.getAttribute('data-inv-genero') || '';
                 invalidarCacheFilasVisibles();
+                resetPaginaInventario();
                 syncFiltroGeneroUi(container);
                 refreshGrid(container, onReload);
             });
@@ -1122,6 +1184,7 @@
             tipoEl.addEventListener('change', function () {
                 state.filtroTipo = tipoEl.value || '';
                 invalidarCacheFilasVisibles();
+                resetPaginaInventario();
                 refreshGrid(container, onReload);
                 actualizarConteoExistencia(container);
             });

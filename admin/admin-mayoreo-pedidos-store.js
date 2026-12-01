@@ -251,7 +251,59 @@
         return list;
     }
 
+    function mapaRefsSeedNaty2910() {
+        var map = Object.create(null);
+        var seed = global.ObebeMayoreoPedidosNatySeed;
+        var list = seed && seed.ITEMS_PEDIDO_NATY_20261029;
+        if (!list || !list.length) return map;
+        list.forEach(function (row) {
+            var r = parseInt(row && row.ref, 10);
+            if (!(r > 0)) return;
+            var k = [norm(row.nombre), norm(row.talla), norm(row.color)].join('::');
+            if (!map[k]) map[k] = r;
+        });
+        return map;
+    }
+
+    function rellenarRefItemPedido(it, mapaSeed) {
+        if (!it) return it;
+        var r = parseInt(it.ref, 10);
+        if (!isNaN(r) && r > 0) {
+            it.ref = r;
+            return it;
+        }
+        if (mapaSeed) {
+            var k = [norm(it.nombre), norm(it.talla), norm(it.color)].join('::');
+            if (mapaSeed[k]) {
+                it.ref = mapaSeed[k];
+                return it;
+            }
+        }
+        if (global.ObebeAdminData) {
+            var hit = null;
+            if (ObebeAdminData.buscarFilaInventarioApartado) {
+                hit = ObebeAdminData.buscarFilaInventarioApartado(it);
+            }
+            if (hit && hit.ref) {
+                var hr = parseInt(hit.ref, 10);
+                if (hr > 0) {
+                    it.ref = hr;
+                    if (!it.inventarioId && ObebeAdminData.idFilaInventario) {
+                        it.inventarioId = ObebeAdminData.idFilaInventario(hit);
+                    }
+                    return it;
+                }
+            }
+            if (ObebeAdminData.refParaArticulo) {
+                var rr = parseInt(ObebeAdminData.refParaArticulo(it), 10);
+                if (rr > 0) it.ref = rr;
+            }
+        }
+        return it;
+    }
+
     function normalizarItems(items) {
+        var mapaSeed = mapaRefsSeedNaty2910();
         return (items || []).map(function (it) {
             var copy = Object.assign({}, it);
             if (!copy.itemId) copy.itemId = uid('li-');
@@ -259,6 +311,7 @@
             var cq = Math.max(1, parseInt(copy.cantidad, 10) || 1);
             copy.cantidad = cq;
             if (!copy.cantidadSolicitada) copy.cantidadSolicitada = cq;
+            rellenarRefItemPedido(copy, mapaSeed);
             return copy;
         });
     }
@@ -1238,6 +1291,8 @@
             var prev = prevByClave[claveContenidoItemPedido(stub)];
             if (prev) {
                 stub.itemId = prev.itemId;
+                var prevRef = parseInt(prev.ref, 10);
+                if (prevRef > 0) stub.ref = prevRef;
                 if (prev.disponibilidad === 'si' || prev.disponibilidad === 'no') {
                     stub.disponibilidad = prev.disponibilidad;
                 }

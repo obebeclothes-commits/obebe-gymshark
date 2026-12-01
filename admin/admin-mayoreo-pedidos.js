@@ -994,6 +994,14 @@
             if (!refNum && ObebeAdminData.refParaArticulo) {
                 refNum = ObebeAdminData.refParaArticulo(it) || ObebeAdminData.refParaArticulo(filaIt) || 0;
             }
+            if (!refNum && ObebeAdminData.buscarFilaInventarioApartado) {
+                var hitRef = ObebeAdminData.buscarFilaInventarioApartado(it) ||
+                    ObebeAdminData.buscarFilaInventarioApartado(filaIt);
+                if (hitRef && hitRef.ref) refNum = parseInt(hitRef.ref, 10) || 0;
+            }
+            if (refNum > 0 && !(parseInt(it.ref, 10) > 0)) {
+                it.ref = refNum;
+            }
             var refLinea = refNum ? ObebeAdminData.htmlRef(refNum) : '';
             var empaqueBlock = '';
             if (obebe && it.disponibilidad === 'si' && p.estado !== 'cancelado' &&
