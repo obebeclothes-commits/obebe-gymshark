@@ -552,6 +552,15 @@
                     f.enTienda = false;
                     dirty = true;
                 }
+            } else if (
+                global.ObebeAdminCompras && ObebeAdminCompras.earlyAccessBloqueado &&
+                ObebeAdminCompras.earlyAccessBloqueado()
+            ) {
+                if (f.earlyAccess || f.earlyAccessEn) {
+                    f.earlyAccess = false;
+                    f.earlyAccessEn = null;
+                    dirty = true;
+                }
             } else if (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.tieneRef(r)) {
                 if (!f.earlyAccess || f.earlyAccessSuspendidoPorPedido || f.mayoreoPublicarPendiente) {
                     f.earlyAccess = true;
@@ -610,6 +619,11 @@
     function revertirSiHayEarlyAccessDesdeItem(it) {
         var ref = refDesdeItemPedido(it);
         if (!ref || !global.ObebeComprasStore) return { ok: true, ref: 0 };
+        if (global.ObebeAdminCompras && ObebeAdminCompras.earlyAccessBloqueado &&
+            ObebeAdminCompras.earlyAccessBloqueado()) {
+            if (global.ObebeComprasEarlyStore) ObebeComprasEarlyStore.quitarRefs([ref]);
+            return { ok: true, ref: ref, omitido: true };
+        }
         var col = colRefComprasPedidos();
         var filas = ObebeComprasStore.getAll();
         var dirty = false;
@@ -1821,6 +1835,40 @@
         };
     }
 
+    var KEY_DEDUPE_ITEMS_PEDIDOS = 'obebe_mayoreo_dedupe_items_pedidos_20261201a';
+
+    /** Quita líneas duplicadas (misma ref/talla/color) en todos los pedidos y recalcula unidades. */
+    function repararItemsDuplicadosTodosPedidos() {
+        try {
+            if (localStorage.getItem(KEY_DEDUPE_ITEMS_PEDIDOS)) {
+                return { ok: true, omitido: true };
+            }
+        } catch (e0) { /* ignore */ }
+        var todos = getPedidos();
+        var tocados = 0;
+        var unidadesAntes = 0;
+        var unidadesDespues = 0;
+        todos.forEach(function (p) {
+            if (!p || !Array.isArray(p.items)) return;
+            var u0 = 0;
+            (p.items || []).forEach(function (it) { u0 += it.cantidad || 1; });
+            unidadesAntes += u0;
+            var nAntes = p.items.length;
+            p.items = normalizarItems(deduplicarItemsPedido(p.items));
+            recalcTotalesPedido(p);
+            if (p.items.length !== nAntes || (p.unidades || 0) !== u0) tocados += 1;
+            unidadesDespues += p.unidades || 0;
+        });
+        if (tocados) setPedidos(todos);
+        try { localStorage.setItem(KEY_DEDUPE_ITEMS_PEDIDOS, String(Date.now())); } catch (e1) { /* */ }
+        return {
+            ok: true,
+            tocados: tocados,
+            unidadesAntes: unidadesAntes,
+            unidadesDespues: unidadesDespues
+        };
+    }
+
     /**
      * Pedidos con respuesta enviada pero sin venta retail: quitar líneas del inventario mayoreo Naty
      * (el stock Obebe debe seguir descontado hasta venta confirmada o reabrir revisión).
@@ -1988,6 +2036,7 @@
         pedidosNatyEnFechaCreado: pedidosNatyEnFechaCreado,
         asegurarPedidosNatySiFaltan: asegurarPedidosNatySiFaltan,
         repararPedidosNatyDuplicados: repararPedidosNatyDuplicados,
+        repararItemsDuplicadosTodosPedidos: repararItemsDuplicadosTodosPedidos,
         deduplicarItemsPedido: deduplicarItemsPedido,
         unificarPedidosNaty2910EnCanon: unificarPedidosNaty2910EnCanon,
         refApartadaEnMayoreo: refApartadaEnMayoreo,

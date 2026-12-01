@@ -521,6 +521,9 @@
         var clienteKey = opts.clienteKey || 'naty';
         var clienteNombre = opts.clienteNombre || 'NATY';
         filasInv = opts.filasInv || [];
+        if (global.ObebeMayoreoPedidosStore && ObebeMayoreoPedidosStore.repararItemsDuplicadosTodosPedidos) {
+            try { ObebeMayoreoPedidosStore.repararItemsDuplicadosTodosPedidos(); } catch (eDed) { /* ignore */ }
+        }
         var carrito = [];
         var filtroCliente = opts.filtroClienteInicial || '';
         var modoCatalogo = 'todos';

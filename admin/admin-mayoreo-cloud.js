@@ -124,35 +124,48 @@
         var tNext = tsPedidoMayoreo(next);
         if (tNext > tPrev) return next;
         if (tPrev > tNext) return prev;
-        var uNext = unidadesPedidoPack(next);
-        var uPrev = unidadesPedidoPack(prev);
-        if (uNext !== uPrev) return uNext > uPrev ? next : prev;
-        return cuentaItemsPedido(next) >= cuentaItemsPedido(prev) ? next : prev;
+        /* A igual ts no preferir más unidades (inflaba pedidos con ítems duplicados). */
+        return cuentaItemsPedido(next) <= cuentaItemsPedido(prev) ? next : prev;
+    }
+
+    function claveItemPedidoMayoreo(it) {
+        if (!it) return '';
+        var ref = String(parseInt(it.ref, 10) || 0);
+        var nom = String(it.nombre || '').trim().toLowerCase();
+        var talla = String(it.talla || '').trim().toLowerCase();
+        var color = String(it.color || '').trim().toLowerCase();
+        var marca = String(it.marca || '').trim().toLowerCase();
+        if (ref !== '0' || nom) {
+            return ['c', ref, nom, talla, color, marca].join('::');
+        }
+        if (it.inventarioId) return 'inv::' + it.inventarioId;
+        if (it.itemId) return 'id::' + it.itemId;
+        return '';
     }
 
     function fusionarItemsPedidoMayoreo(aItems, bItems) {
         var map = Object.create(null);
         function poner(it) {
             if (!it) return;
-            var id = it.itemId || [
-                String(it.inventarioId || ''),
-                String(it.ref || ''),
-                String(it.nombre || ''),
-                String(it.talla || ''),
-                String(it.color || '')
-            ].join('::');
+            var id = claveItemPedidoMayoreo(it);
+            if (!id) id = 'x::' + Math.random().toString(36).slice(2, 9);
             var prev = map[id];
             if (!prev) {
-                map[id] = it;
+                map[id] = Object.assign({}, it);
                 return;
             }
             var out = Object.assign({}, prev, it);
+            out.cantidad = Math.max(
+                parseInt(prev.cantidad, 10) || 1,
+                parseInt(it.cantidad, 10) || 1
+            );
             if (prev.disponibilidad === 'si' || it.disponibilidad === 'si') {
                 out.disponibilidad = 'si';
             } else if (prev.disponibilidad === 'no' || it.disponibilidad === 'no') {
                 out.disponibilidad = 'no';
             }
             if (prev.stockObebeAplicado || it.stockObebeAplicado) out.stockObebeAplicado = true;
+            if (prev.itemId && !out.itemId) out.itemId = prev.itemId;
             map[id] = out;
         }
         (aItems || []).forEach(poner);
@@ -197,6 +210,11 @@
                 out.revisadoEn || other.revisadoEn;
         }
         out.items = fusionarItemsPedidoMayoreo(base.items, other.items);
+        var u = 0;
+        (out.items || []).forEach(function (it) {
+            u += parseInt(it.cantidad, 10) || 1;
+        });
+        out.unidades = u;
         out.pedidoActualizadoEn = Math.max(
             Number(out.pedidoActualizadoEn || 0),
             Number(other.pedidoActualizadoEn || 0),

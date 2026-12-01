@@ -1128,7 +1128,7 @@
         return Promise.resolve();
     }
 
-    var KEY_QUITAR_VERDE_TODO = 'obebe_compras_quitar_verde_todo_20261127i';
+    var KEY_QUITAR_VERDE_TODO = 'obebe_compras_quitar_verde_todo_20261201a';
     var KEY_QUITAR_VENDIDAS_NATY = 'obebe_compras_quitar_vendidas_naty_20261127i';
     /** 0 = quitar fila completa; N = restar N piezas de la cantidad. */
     var VENDIDAS_NATY_REFS = {
@@ -1139,16 +1139,15 @@
         '625': 0, '624': 0, '626': 0, '582': 0, '551': 1
     };
 
-    /** Por ahora: quita todo el early access (verde) de Compras y vacía early en la nube. */
-    function desmarcarTodoVerdeEarlyAccess(root) {
-        try {
-            if (localStorage.getItem(KEY_QUITAR_VERDE_TODO)) {
-                return Promise.resolve({ ok: true, omitido: true });
-            }
-        } catch (e0) { /* ignore */ }
+    function earlyAccessBloqueado() {
+        try { return !!localStorage.getItem(KEY_QUITAR_VERDE_TODO); } catch (e) { return false; }
+    }
+
+    /** Quita flags verdes de filas + EarlyStore (sin one-shot). */
+    function stripEarlyAccessLocal(opts) {
+        opts = opts || {};
         var n = 0;
         var refs = [];
-        var clearTs = Date.now();
         filas.forEach(function (f) {
             if (!f) return;
             if (f.earlyAccess || f.earlyAccessEn) n += 1;
@@ -1161,19 +1160,36 @@
             if (ObebeComprasEarlyStore.reemplazarRefs) ObebeComprasEarlyStore.reemplazarRefs([]);
             else if (refs.length) ObebeComprasEarlyStore.quitarRefs(refs);
         }
+        if (opts.persistir !== false) persistir();
+        return n;
+    }
+
+    /**
+     * Por ahora: sin early access verde.
+     * Si la KEY ya existe, igual re-aplica strip (evita que sync/pedidos vuelvan a pintar verdes).
+     */
+    function desmarcarTodoVerdeEarlyAccess(root) {
+        var yaHecho = false;
+        try { yaHecho = !!localStorage.getItem(KEY_QUITAR_VERDE_TODO); } catch (e0) { /* ignore */ }
+        var clearTs = Date.now();
+        var n = stripEarlyAccessLocal({ persistir: true });
         if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.marcarEarlyClearLocal) {
             ObebeAdminMayoreoCloud.marcarEarlyClearLocal(clearTs);
         } else {
             try { localStorage.setItem('obebe_compras_early_clear_ts', String(clearTs)); } catch (eClear) { /* */ }
         }
-        persistir();
         try { localStorage.setItem(KEY_QUITAR_VERDE_TODO, String(clearTs)); } catch (e1) { /* */ }
         try { localStorage.setItem('obebe_compras_reparo_verdes_undo_20261127c', 'replaced'); } catch (e2) { /* */ }
-        aviso = n
-            ? 'Se quitó el marcado verde (early access) de Compras.'
-            : 'Early access desmarcado (nada estaba en verde).';
+        if (n) {
+            aviso = 'Se quitó el marcado verde (early access) de Compras.';
+        } else if (!yaHecho) {
+            aviso = 'Early access desmarcado (nada estaba en verde).';
+        }
         document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
-        pintar(root);
+        if (root) pintar(root);
+        if (yaHecho && !n) {
+            return Promise.resolve({ ok: true, omitido: true, n: 0 });
+        }
         var pushEarly = (global.ObebeAdminMayoreoCloud &&
             ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty)
             ? ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty({ forzarVacio: true })
@@ -1354,6 +1370,8 @@
         }).then(function (ok) {
             if (!ok) return;
             aviso = '';
+            try { localStorage.removeItem(KEY_QUITAR_VERDE_TODO); } catch (eK) { /* */ }
+            try { localStorage.removeItem('obebe_compras_early_clear_ts'); } catch (eC) { /* */ }
             var refs = global.ObebeComprasEarlyStore
                 ? ObebeComprasEarlyStore.refsDesdeFilas(pendientes)
                 : [];
@@ -1547,5 +1565,9 @@
         syncP.then(dibujar, dibujar);
     }
 
-    global.ObebeAdminCompras = { mount: mount };
+    global.ObebeAdminCompras = {
+        mount: mount,
+        earlyAccessBloqueado: earlyAccessBloqueado,
+        KEY_QUITAR_VERDE_TODO: KEY_QUITAR_VERDE_TODO
+    };
 })(window);

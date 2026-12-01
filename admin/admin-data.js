@@ -318,6 +318,22 @@
         return out;
     }
 
+    /** Quita entradas del histórico local (no crea ventas ni movimientos). */
+    function purgarHistoricoPorFilas(filas) {
+        var quitar = Object.create(null);
+        (filas || []).forEach(function (f) {
+            if (!f) return;
+            quitar[claveHistoricoFila(f)] = true;
+        });
+        var keys = Object.keys(quitar);
+        if (!keys.length) return { ok: true, purgadas: 0 };
+        var bd = leerHistoricoBd().filter(function (e) {
+            return !(e && e.clave && quitar[e.clave]);
+        });
+        guardarHistoricoBd(bd);
+        return { ok: true, purgadas: keys.length };
+    }
+
     function stockLivePorClave(filas) {
         var map = {};
         (filas || []).forEach(function (f) {
@@ -3580,9 +3596,74 @@
         });
     }
 
+    var KEY_ELIMINAR_APARTADOS_SIN_HIST = 'obebe_inv_eliminar_apartados_vendidos_20261201a';
+
+    /**
+     * Borra del inventario filas con AA/AB Apartado (ya vendidas) y las quita del histórico
+     * para que no se dupliquen. No registra venta ni movimiento.
+     */
+    function eliminarFilasApartadoInventarioSinHistorico() {
+        try {
+            if (localStorage.getItem(KEY_ELIMINAR_APARTADOS_SIN_HIST)) {
+                return Promise.resolve({ ok: true, omitido: true });
+            }
+        } catch (e0) { /* ignore */ }
+        var apartados = (estado.filas || []).filter(function (f) {
+            if (!f) return false;
+            if (f.apartado) return true;
+            var aa = String((f.celdas && f.celdas[26]) || '').trim().toLowerCase();
+            var ab = String((f.celdas && f.celdas[27]) || '').trim().toLowerCase();
+            if (aa === 'apartado') return true;
+            if (/^\d+$/.test(ab) && parseInt(ab, 10) > 0) return true;
+            return ab === 'si' || ab === 'sí' || ab === 'true' || ab === 'x' || ab === 'apartado';
+        });
+        if (!apartados.length) {
+            try { localStorage.setItem(KEY_ELIMINAR_APARTADOS_SIN_HIST, String(Date.now())); } catch (e1) { /* */ }
+            return Promise.resolve({ ok: true, borradas: 0 });
+        }
+        var sheetRows = apartados
+            .map(idInventarioParaBorrado)
+            .filter(function (n) { return n > 0; });
+        sheetRows = sheetRows.filter(function (v, i, a) { return a.indexOf(v) === i; });
+        var idsQuitar = Object.create(null);
+        apartados.forEach(function (f) {
+            var id = idInventarioParaBorrado(f);
+            if (id > 0) idsQuitar[String(id)] = true;
+            var row = f.filaSheet || 0;
+            if (row > 0) idsQuitar['row:' + row] = true;
+        });
+        purgarHistoricoPorFilas(apartados);
+        estado.filas = (estado.filas || []).filter(function (f) {
+            var id = idInventarioParaBorrado(f);
+            if (id > 0 && idsQuitar[String(id)]) return false;
+            var row = f.filaSheet || 0;
+            if (row > 0 && idsQuitar['row:' + row]) return false;
+            return true;
+        });
+        try { localStorage.setItem(KEY_ELIMINAR_APARTADOS_SIN_HIST, String(Date.now())); } catch (e2) { /* */ }
+        if (!sheetRows.length || !global.ObebeAdminBackend || !ObebeAdminBackend.callAdminApi) {
+            return Promise.resolve({ ok: true, borradas: 0, local: apartados.length });
+        }
+        return ObebeAdminBackend.callAdminApi('deleteRows', { filas: sheetRows })
+            .then(function (res) {
+                if (res && res.ok === false) {
+                    throw new Error(res.error || 'No se pudieron borrar apartados');
+                }
+                return cargarInventario(true).then(function () {
+                    purgarHistoricoPorFilas(apartados);
+                    return { ok: true, borradas: sheetRows.length };
+                });
+            })
+            .catch(function (err) {
+                console.warn('[admin-data] eliminar apartados sin historico', err);
+                return { ok: false, error: (err && err.message) || String(err) };
+            });
+    }
+
     function sincronizarInventarioConPedidosMayoreo(opts) {
         opts = opts || {};
-        return repararInventarioObebeApartadosPedidoMayoreo()
+        return eliminarFilasApartadoInventarioSinHistorico()
+            .then(function () { return repararInventarioObebeApartadosPedidoMayoreo(); })
             .then(function () { return aplicarStockPendientePedidosMayoreo(); })
             .then(function () { return asegurarStockCeroRefsSiHayMayoreo(opts); })
             .then(function (r) {
@@ -5429,6 +5510,8 @@
         calcularDashboardHistoricoInventario: calcularDashboardHistoricoInventario,
         timestampAgotadoFila: timestampAgotadoFila,
         sincronizarHistoricoInventario: sincronizarHistoricoInventario,
+        purgarHistoricoPorFilas: purgarHistoricoPorFilas,
+        eliminarFilasApartadoInventarioSinHistorico: eliminarFilasApartadoInventarioSinHistorico,
         descontarStockPedidoMayoreo: descontarStockPedidoMayoreo,
         revertirStockPedidoMayoreo: revertirStockPedidoMayoreo,
         revertirStockItemsPedidoMayoreo: revertirStockItemsPedidoMayoreo,

@@ -266,6 +266,24 @@
     /** Escribe filas early en localStorage compras (NATY / catálogo pedidos). */
     function aplicarComprasEarlyEnLocal(comprasEarly) {
         comprasEarly = Array.isArray(comprasEarly) ? comprasEarly : [];
+        if (global.ObebeAdminCompras && ObebeAdminCompras.earlyAccessBloqueado &&
+            ObebeAdminCompras.earlyAccessBloqueado()) {
+            var localBloq = leerLocal(KEYS.compras);
+            var dirtyBloq = false;
+            localBloq.forEach(function (c) {
+                if (!c) return;
+                if (c.earlyAccess || c.earlyAccessEn) {
+                    c.earlyAccess = false;
+                    c.earlyAccessEn = null;
+                    dirtyBloq = true;
+                }
+            });
+            if (dirtyBloq) guardarLocal(KEYS.compras, localBloq);
+            if (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.reemplazarRefs) {
+                ObebeComprasEarlyStore.reemplazarRefs([]);
+            }
+            return { ok: true, early: 0, bloqueado: true };
+        }
         if (!comprasEarly.length) return { ok: true, early: 0 };
         var local = leerLocal(KEYS.compras);
         var sinEarly = local.filter(function (c) {
