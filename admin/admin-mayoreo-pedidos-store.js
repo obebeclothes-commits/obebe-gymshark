@@ -3,6 +3,7 @@
 
     var KEY = 'obebe_mayoreo_pedidos_v1';
     var KEY_EMPAQUE_OBE = 'obebe_mayoreo_empaque_obebe_v1';
+    var KEY_PEDIDOS_ELIMINADOS = 'obebe_mayoreo_pedidos_eliminados_v1';
     var PEDIDO_NATY_LEGACY_ID = 'mp-naty-pedido-20261017';
     var FECHA_PEDIDO_NATY_LEGACY = '2026-10-17';
     var PEDIDO_NATY_2_ID = 'mp-naty-pedido-20261029';
@@ -70,16 +71,22 @@
     function getPedidos() {
         var arr = leerJson(KEY, []);
         if (!Array.isArray(arr)) return [];
+        var eliminados = leerPedidosEliminados();
         var dirty = false;
-        arr = arr.map(function (p) {
+        var filtrados = [];
+        arr.forEach(function (p) {
+            if (p && p.id && eliminados[String(p.id)]) {
+                dirty = true;
+                return;
+            }
             var antes = JSON.stringify(p.items);
             p = migrarPedido(p);
             if (JSON.stringify(p.items) !== antes) dirty = true;
-            return p;
+            filtrados.push(p);
         });
-        if (dirty) setPedidos(arr);
-        if (migrarEmpaqueLegacyAPedidos(arr)) setPedidos(arr);
-        return arr;
+        if (dirty) setPedidos(filtrados);
+        if (migrarEmpaqueLegacyAPedidos(filtrados)) setPedidos(filtrados);
+        return filtrados;
     }
 
     function migrarEmpaqueLegacyAPedidos(arr) {
@@ -128,6 +135,24 @@
         if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.notifyMayoreoNatySaved) {
             ObebeAdminMayoreoCloud.notifyMayoreoNatySaved();
         }
+    }
+
+    function leerPedidosEliminados() {
+        var o = leerJson(KEY_PEDIDOS_ELIMINADOS, {});
+        return o && typeof o === 'object' ? o : {};
+    }
+
+    function marcarPedidoEliminado(pedidoId) {
+        if (!pedidoId) return;
+        var map = leerPedidosEliminados();
+        map[String(pedidoId)] = Date.now();
+        guardarJson(KEY_PEDIDOS_ELIMINADOS, map);
+    }
+
+    function pedidoFueEliminadoPermanentemente(pedidoId) {
+        if (!pedidoId) return false;
+        var map = leerPedidosEliminados();
+        return !!map[String(pedidoId)];
     }
 
     function findPedido(pedidoId) {
@@ -225,8 +250,12 @@
         var tiene1710 = (todos || []).some(function (p) {
             return p.id === PEDIDO_NATY_LEGACY_ID && (p.items || []).length;
         });
-        if (!tiene1710) asegurarPedidoNatyLegacy20261017();
-        if (!tiene2910) asegurarPedidoNatySegundo20261029();
+        if (!tiene1710 && !pedidoFueEliminadoPermanentemente(PEDIDO_NATY_LEGACY_ID)) {
+            asegurarPedidoNatyLegacy20261017();
+        }
+        if (!tiene2910 && !pedidoFueEliminadoPermanentemente(PEDIDO_NATY_2_ID)) {
+            asegurarPedidoNatySegundo20261029();
+        }
     }
 
     function pedidosForCliente(clienteKey) {
@@ -371,59 +400,157 @@
         return refs;
     }
 
-    function bajarEarlyAccessPorItemsPedido(items) {
-        if (!global.ObebeComprasEarlyStore) return { ok: true, refs: 0 };
-        var refs = refsDesdeItemsPedido(items).filter(function (r) {
-            return ObebeComprasEarlyStore.tieneRef(r);
-        });
-        if (!refs.length) return { ok: true, refs: 0 };
-        ObebeComprasEarlyStore.quitarRefs(refs);
-        if (global.ObebeComprasStore) {
-            var idx = global.ObebeAdminData && ObebeAdminData.idxInventario
-                ? ObebeAdminData.idxInventario() : { imagen: 0 };
-            var col = idx.imagen != null ? idx.imagen : 0;
-            var refSet = {};
-            refs.forEach(function (r) { refSet[r] = true; });
-            var filas = ObebeComprasStore.getAll();
-            var dirty = false;
-            filas.forEach(function (f) {
-                var r = parseInt(f.celdas && f.celdas[col], 10);
-                if (refSet[r] && f.earlyAccess) {
-                    f.earlyAccess = false;
-                    f.earlyAccessEn = null;
-                    f.earlyAccessSuspendidoPorPedido = true;
-                    dirty = true;
-                }
-            });
-            if (dirty) ObebeComprasStore.reemplazar(filas);
-        }
-        return { ok: true, refs: refs.length };
+    var COL_AA_APARTADO_COMPRAS = 26;
+    var COL_AB_APARTADO_COMPRAS = 27;
+
+    function asegurarCeldasCompras(f) {
+        if (!f.celdas) f.celdas = [];
+        var i;
+        for (i = f.celdas.length; i < 29; i++) f.celdas.push('');
+        return f.celdas;
     }
 
-    /** Al cancelar/borrar pedido: artículos de Compras vuelven a tabla 2 (early access confirmado). */
-    function restaurarEarlyAccessPorItemsPedido(items) {
+    function publicarEarlyTrasCambioCompras() {
+        if (global.ObebeAdminMayoreoCloud &&
+            ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) {
+            try {
+                ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty({ forzarVacio: true })
+                    .catch(function () { /* ignore */ });
+            } catch (e) { /* ignore */ }
+        }
+    }
+
+    /** Marca AA (cliente) + AB (piezas) y quita early al pedir early access. */
+    function bajarEarlyAccessPorItemsPedido(items) {
         var refs = refsDesdeItemsPedido(items);
-        if (!refs.length || !global.ObebeComprasStore) return { ok: true, refs: 0 };
+        if (global.ObebeComprasEarlyStore && refs.length) {
+            ObebeComprasEarlyStore.quitarRefs(refs.filter(function (r) {
+                return ObebeComprasEarlyStore.tieneRef(r);
+            }));
+        }
+        var sync = { ok: true, dirty: false, refs: refs.length };
+        if (global.ObebeComprasStore && ObebeComprasStore.getAll) {
+            sync = sincronizarFilasComprasConPedidos(ObebeComprasStore.getAll());
+        }
+        publicarEarlyTrasCambioCompras();
+        return { ok: true, refs: refs.length, dirty: !!(sync && sync.dirty) };
+    }
+
+    function normClaveItemPedido(it) {
+        return [
+            String((it && it.nombre) || '').trim().toLowerCase(),
+            String((it && it.talla) || '').trim().toLowerCase(),
+            String((it && it.color) || '').trim().toLowerCase()
+        ].join('|');
+    }
+
+    function filaComprasCoincideItemPedido(f, col, refSet, claveSet, items) {
+        var celdas = f && f.celdas ? f.celdas : [];
+        var r = parseInt(celdas[col], 10);
+        if (!isNaN(r) && r > 0 && refSet[r]) return true;
+        if (!items || !items.length) return false;
         var idx = global.ObebeAdminData && ObebeAdminData.idxInventario
-            ? ObebeAdminData.idxInventario() : { imagen: 0 };
-        var col = idx.imagen != null ? idx.imagen : 0;
+            ? ObebeAdminData.idxInventario() : {};
+        var nom = String(celdas[idx.nombre != null ? idx.nombre : 1] || '').trim().toLowerCase();
+        var talla = String(celdas[idx.talla != null ? idx.talla : 3] || '').trim().toLowerCase();
+        var color = String(celdas[idx.color != null ? idx.color : 4] || '').trim().toLowerCase();
+        var k = nom + '|' + talla + '|' + color;
+        return !!(claveSet[k]);
+    }
+
+    function pushComprasTrasCambioApartado() {
+        if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.pushComprasAhora) {
+            try {
+                ObebeAdminModulosCloud.pushComprasAhora().catch(function () { /* ignore */ });
+            } catch (e) { /* ignore */ }
+        }
+        publicarEarlyTrasCambioCompras();
+    }
+
+    /**
+     * Tras borrar pedido: limpia AA/AB (naranja) y flags de apartado mayoreo.
+     * Solo restaura early si la fila sigue en Compras y ya no está en otro pedido.
+     * Llamar DESPUÉS de quitar el pedido de la lista.
+     */
+    function restaurarEarlyAccessPorItemsPedido(items) {
+        items = items || [];
+        if (!global.ObebeComprasStore || !ObebeComprasStore.getAll) {
+            return { ok: true, refs: 0 };
+        }
+        var mapActivo = mapaRefsPedidosMayoreoActivos();
+        var col = colRefComprasPedidos();
         var refSet = {};
-        refs.forEach(function (r) { refSet[r] = true; });
+        var claveSet = {};
+        items.forEach(function (it) {
+            var r = parseInt(it && it.ref, 10);
+            if (!isNaN(r) && r > 0) refSet[r] = true;
+            var k = normClaveItemPedido(it);
+            if (k && k !== '||') claveSet[k] = true;
+        });
         var filasC = ObebeComprasStore.getAll();
         var dirty = false;
         var restauradas = [];
         var t = Date.now();
         filasC.forEach(function (f) {
             if (f.enTienda) return;
-            var r = parseInt(f.celdas && f.celdas[col], 10);
-            if (isNaN(r) || !refSet[r]) return;
-            if (!f.earlyAccessSuspendidoPorPedido) return;
+            if (!filaComprasCoincideItemPedido(f, col, refSet, claveSet, items)) return;
+            var celdas = asegurarCeldasCompras(f);
+            var r = parseInt(celdas[col], 10);
+            if (!isNaN(r) && r > 0 && refBloqueadaPedidoMayoreo(mapActivo[String(r)])) return;
+
+            var aaPrev = String(celdas[COL_AA_APARTADO_COMPRAS] || '').trim();
+            var abPrev = String(celdas[COL_AB_APARTADO_COMPRAS] || '').trim();
+            var teniaApartado = !!(
+                f.earlyAccessSuspendidoPorPedido ||
+                f.mayoreoPublicarPendiente ||
+                abPrev ||
+                (aaPrev && !esEtiquetaApartadoManual(aaPrev)) ||
+                (aaPrev && abPrev)
+            );
+            if (!teniaApartado && !f.earlyAccessSuspendidoPorPedido) return;
+
+            /* Siempre quitar marcado apartado al eliminar el pedido. */
+            celdas[COL_AA_APARTADO_COMPRAS] = '';
+            celdas[COL_AB_APARTADO_COMPRAS] = '';
+            f.apartadoManual = false;
+            f.earlyAccessSuspendidoPorPedido = false;
+            f.mayoreoPublicarPendiente = false;
+            f.mayoreoPublicarPendienteEn = null;
             f.earlyAccess = true;
             f.earlyAccessEn = f.earlyAccessEn || t;
-            f.earlyAccessSuspendidoPorPedido = false;
+            f.actualizadoEn = t;
             dirty = true;
-            restauradas.push(r);
+            if (!isNaN(r) && r > 0) restauradas.push(r);
         });
+
+        /* Pase global: huérfanos AA/AB mayoreo sin pedido activo. */
+        filasC.forEach(function (f) {
+            if (f.enTienda || f.apartadoManual) return;
+            var celdas = asegurarCeldasCompras(f);
+            var r = parseInt(celdas[col], 10);
+            if (!isNaN(r) && r > 0 && refBloqueadaPedidoMayoreo(mapActivo[String(r)])) return;
+            var aa = String(celdas[COL_AA_APARTADO_COMPRAS] || '').trim();
+            var ab = String(celdas[COL_AB_APARTADO_COMPRAS] || '').trim();
+            var huerfanoMayoreo = !!(
+                f.earlyAccessSuspendidoPorPedido ||
+                f.mayoreoPublicarPendiente ||
+                (ab && aa && !esEtiquetaApartadoManual(aa))
+            );
+            if (!huerfanoMayoreo) return;
+            celdas[COL_AA_APARTADO_COMPRAS] = '';
+            celdas[COL_AB_APARTADO_COMPRAS] = '';
+            f.earlyAccessSuspendidoPorPedido = false;
+            f.mayoreoPublicarPendiente = false;
+            f.mayoreoPublicarPendienteEn = null;
+            if (!f.earlyAccess) {
+                f.earlyAccess = true;
+                f.earlyAccessEn = f.earlyAccessEn || t;
+            }
+            f.actualizadoEn = t;
+            dirty = true;
+            if (!isNaN(r) && r > 0) restauradas.push(r);
+        });
+
         if (dirty) ObebeComprasStore.reemplazar(filasC);
         if (global.ObebeComprasEarlyStore && restauradas.length) {
             ObebeComprasEarlyStore.marcarRefs(restauradas);
@@ -433,7 +560,8 @@
                 document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
             } catch (e) { /* ignore */ }
         }
-        return { ok: true, refs: restauradas.length };
+        pushComprasTrasCambioApartado();
+        return { ok: true, refs: restauradas.length, dirty: dirty };
     }
 
     /** Pedido 17/10/2026 (94 pzas.): venta ya hecha en Ventas; solo marcar sin volver a registrar. */
@@ -519,25 +647,30 @@
             (p.items || []).forEach(function (it) {
                 var r = parseInt(it.ref, 10);
                 if (isNaN(r) || r < 1) return;
+                if (it.disponibilidad === 'no') return;
                 var k = String(r);
                 var prev = map[k];
                 var etiquetaCli = String(p.clienteNombre || p.clienteKey || 'Mayoreo').trim();
                 if (etiquetaCli) etiquetaCli = etiquetaCli.toUpperCase();
+                var qty = Math.max(1, parseInt(it.cantidad, 10) || 1);
                 if (!prev) {
                     map[k] = {
                         disponibilidad: it.disponibilidad,
                         enPedido: true,
                         clienteKey: p.clienteKey || '',
                         clienteNombre: etiquetaCli,
-                        clientes: etiquetaCli ? [etiquetaCli] : []
+                        clientes: etiquetaCli ? [etiquetaCli] : [],
+                        cantidad: qty
                     };
                     return;
                 }
+                prev.cantidad = (prev.cantidad || 0) + qty;
                 if (it.disponibilidad === 'si') prev.disponibilidad = 'si';
                 else if (prev.disponibilidad !== 'si' && it.disponibilidad === 'no') {
                     prev.disponibilidad = 'no';
                 }
                 if (etiquetaCli && prev.clientes.indexOf(etiquetaCli) < 0) prev.clientes.push(etiquetaCli);
+                if (etiquetaCli) prev.clienteNombre = prev.clientes.join(', ');
             });
         });
         return map;
@@ -576,7 +709,20 @@
         });
     }
 
-    /** Alinea filas Compras con pedidos Naty (tabla 1 / tabla 2 / apartados mayoreo). */
+    function etiquetaDesdeInfoApartado(info) {
+        if (!info) return '';
+        if (info.clientes && info.clientes.length) return info.clientes.join(', ');
+        if (info.clienteNombre) return info.clienteNombre;
+        if (info.clienteKey) return String(info.clienteKey).trim().toUpperCase();
+        return 'MAYOREO';
+    }
+
+    function esEtiquetaApartadoManual(aa) {
+        var t = String(aa || '').trim().toLowerCase();
+        return !t || t === 'apartado';
+    }
+
+    /** Alinea filas Compras con pedidos Naty: AA=cliente, AB=piezas, fila naranja. */
     function sincronizarFilasComprasConPedidos(filas) {
         filas = filas || [];
         if (!filas.length || !global.ObebeComprasStore) return { ok: true, dirty: false };
@@ -586,16 +732,23 @@
         var quitarEarly = [];
         filas.forEach(function (f) {
             if (f.enTienda) return;
-            var r = parseInt(f.celdas && f.celdas[col], 10);
+            var celdas = asegurarCeldasCompras(f);
+            var r = parseInt(celdas[col], 10);
             if (isNaN(r) || r < 1) return;
             var info = map[String(r)];
             if (refBloqueadaPedidoMayoreo(info)) {
                 quitarEarly.push(r);
+                var qty = Math.max(1, parseInt(info.cantidad, 10) || 1);
+                var nombre = etiquetaDesdeInfoApartado(info);
+                var aaNow = String(celdas[COL_AA_APARTADO_COMPRAS] || '').trim();
+                var abNow = String(celdas[COL_AB_APARTADO_COMPRAS] || '').trim();
                 if (
                     f.earlyAccess ||
                     f.mayoreoPublicarPendiente ||
                     !f.earlyAccessSuspendidoPorPedido ||
-                    f.enTienda
+                    f.enTienda ||
+                    aaNow !== nombre ||
+                    abNow !== String(qty)
                 ) {
                     f.earlyAccess = false;
                     f.earlyAccessEn = null;
@@ -603,16 +756,32 @@
                     f.mayoreoPublicarPendiente = false;
                     f.mayoreoPublicarPendienteEn = null;
                     f.enTienda = false;
+                    f.apartadoManual = false;
+                    celdas[COL_AA_APARTADO_COMPRAS] = nombre;
+                    celdas[COL_AB_APARTADO_COMPRAS] = String(qty);
+                    f.actualizadoEn = Date.now();
                     dirty = true;
                 }
             } else if (
-                global.ObebeAdminCompras && ObebeAdminCompras.earlyAccessBloqueado &&
-                ObebeAdminCompras.earlyAccessBloqueado()
+                f.earlyAccessSuspendidoPorPedido ||
+                f.mayoreoPublicarPendiente ||
+                (
+                    !f.apartadoManual &&
+                    String(celdas[COL_AB_APARTADO_COMPRAS] || '').trim() &&
+                    !esEtiquetaApartadoManual(celdas[COL_AA_APARTADO_COMPRAS])
+                )
             ) {
-                if (f.earlyAccess || f.earlyAccessEn) {
-                    f.earlyAccess = false;
-                    f.earlyAccessEn = null;
-                    dirty = true;
+                f.mayoreoPublicarPendiente = false;
+                f.mayoreoPublicarPendienteEn = null;
+                f.earlyAccessSuspendidoPorPedido = false;
+                f.earlyAccess = true;
+                f.earlyAccessEn = f.earlyAccessEn || Date.now();
+                celdas[COL_AA_APARTADO_COMPRAS] = '';
+                celdas[COL_AB_APARTADO_COMPRAS] = '';
+                f.actualizadoEn = Date.now();
+                dirty = true;
+                if (global.ObebeComprasEarlyStore) {
+                    ObebeComprasEarlyStore.marcarRefs([r]);
                 }
             } else if (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.tieneRef(r)) {
                 if (!f.earlyAccess || f.earlyAccessSuspendidoPorPedido || f.mayoreoPublicarPendiente) {
@@ -630,6 +799,11 @@
         }
         if (dirty) {
             ObebeComprasStore.reemplazar(filas);
+            if (typeof document !== 'undefined') {
+                try {
+                    document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
+                } catch (e) { /* ignore */ }
+            }
         }
         return { ok: true, dirty: dirty };
     }
@@ -639,32 +813,15 @@
         return !isNaN(r) && r > 0 ? r : 0;
     }
 
-    /** Sí hay en mayoreo: quitar early; inventario Obebe solo al confirmar venta retail. */
+    /** Sí hay en mayoreo: quitar early + AA/AB; inventario Obebe solo al confirmar venta retail. */
     function aplicarSiHayEarlyAccessDesdeItem(it) {
         var ref = refDesdeItemPedido(it);
         if (!ref) return { ok: true, ref: 0 };
         if (global.ObebeComprasEarlyStore) ObebeComprasEarlyStore.quitarRefs([ref]);
-        if (!global.ObebeComprasStore) return { ok: true, ref: ref };
-        var col = colRefComprasPedidos();
-        var filas = ObebeComprasStore.getAll();
-        var dirty = false;
-        filas.forEach(function (f) {
-            if (f.enTienda) return;
-            var r = parseInt(f.celdas && f.celdas[col], 10);
-            if (r !== ref) return;
-            f.earlyAccess = false;
-            f.earlyAccessEn = null;
-            f.earlyAccessSuspendidoPorPedido = true;
-            f.mayoreoPublicarPendiente = false;
-            f.mayoreoPublicarPendienteEn = null;
-            dirty = true;
-        });
-        if (dirty) ObebeComprasStore.reemplazar(filas);
-        if (dirty && typeof document !== 'undefined') {
-            try {
-                document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
-            } catch (e) { /* ignore */ }
+        if (global.ObebeComprasStore && ObebeComprasStore.getAll) {
+            sincronizarFilasComprasConPedidos(ObebeComprasStore.getAll());
         }
+        publicarEarlyTrasCambioCompras();
         return { ok: true, ref: ref };
     }
 
@@ -677,32 +834,8 @@
             if (global.ObebeComprasEarlyStore) ObebeComprasEarlyStore.quitarRefs([ref]);
             return { ok: true, ref: ref, omitido: true };
         }
-        var col = colRefComprasPedidos();
-        var filas = ObebeComprasStore.getAll();
-        var dirty = false;
-        var restauradas = [];
-        filas.forEach(function (f) {
-            if (f.enTienda) return;
-            var r = parseInt(f.celdas && f.celdas[col], 10);
-            if (r !== ref) return;
-            if (!f.mayoreoPublicarPendiente && !f.earlyAccessSuspendidoPorPedido) return;
-            f.mayoreoPublicarPendiente = false;
-            f.mayoreoPublicarPendienteEn = null;
-            f.earlyAccess = true;
-            f.earlyAccessEn = f.earlyAccessEn || Date.now();
-            f.earlyAccessSuspendidoPorPedido = false;
-            dirty = true;
-            restauradas.push(r);
-        });
-        if (dirty) ObebeComprasStore.reemplazar(filas);
-        if (global.ObebeComprasEarlyStore && restauradas.length) {
-            ObebeComprasEarlyStore.marcarRefs(restauradas);
-        }
-        if (dirty && typeof document !== 'undefined') {
-            try {
-                document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
-            } catch (e2) { /* ignore */ }
-        }
+        sincronizarFilasComprasConPedidos(ObebeComprasStore.getAll());
+        publicarEarlyTrasCambioCompras();
         return { ok: true, ref: ref };
     }
 
@@ -1385,6 +1518,9 @@
 
     /** Pedido histórico NATY (17/10/2026) reconstruido desde inventario local con esa fecha. */
     function asegurarPedidoNatyLegacy20261017() {
+        if (pedidoFueEliminadoPermanentemente(PEDIDO_NATY_LEGACY_ID)) {
+            return { ok: true, omitido: true, eliminado: true };
+        }
         var STORE = global.ObebeMayoreoStore;
         if (!STORE || !STORE.getLineasForCliente) {
             return { ok: true, omitido: true, razon: 'sin-store' };
@@ -1462,6 +1598,9 @@
 
     /** 2.º pedido Naty (29/10/2026, ~18 pzas.) reconstruido desde inventario o historial local. */
     function asegurarPedidoNatySegundo20261029() {
+        if (pedidoFueEliminadoPermanentemente(PEDIDO_NATY_2_ID)) {
+            return { ok: true, omitido: true, eliminado: true };
+        }
         var STORE = global.ObebeMayoreoStore;
         if (!STORE || !STORE.getLineasForCliente) {
             return { ok: true, omitido: true, razon: 'sin-store' };
@@ -2013,7 +2152,8 @@
     function eliminarPedido(pedidoId, clienteKeyOpcional) {
         var hit = findPedido(pedidoId);
         if (hit.idx < 0) return Promise.resolve({ ok: false, error: 'Pedido no encontrado.' });
-        if (clienteKeyOpcional != null && clienteKeyOpcional !== '') {
+        var esAdminObebe = !(clienteKeyOpcional != null && clienteKeyOpcional !== '');
+        if (!esAdminObebe) {
             if (claveCliente(hit.pedido.clienteKey) !== claveCliente(clienteKeyOpcional)) {
                 return Promise.resolve({ ok: false, error: 'No puedes eliminar este pedido.' });
             }
@@ -2024,35 +2164,66 @@
                 });
             }
         }
-        if (hit.pedido.id === PEDIDO_NATY_LEGACY_ID || hit.pedido.id === PEDIDO_NATY_2_ID) {
-            return Promise.resolve({
-                ok: false,
-                error: 'Este pedido histórico se regenera desde el inventario NATY. Quita artículos en Inventario mayoreo si ya no aplican.'
-            });
-        }
         var p = hit.pedido;
+        var itemsPedido = (p.items || []).slice();
         var chain = Promise.resolve();
         if (p.stockInventarioObebeAplicado && global.ObebeAdminData &&
             global.ObebeAdminData.revertirStockPedidoMayoreo) {
             chain = chain.then(function () {
-                return ObebeAdminData.revertirStockPedidoMayoreo(p);
+                return Promise.resolve(ObebeAdminData.revertirStockPedidoMayoreo(p))
+                    .catch(function (err) {
+                        console.warn('[mayoreo-pedidos] revertir stock al eliminar', err);
+                        return { ok: false };
+                    });
             });
         }
         if (p.inventarioAplicado && global.ObebeMayoreoStore &&
             global.ObebeMayoreoStore.revertirInventarioDesdePedido) {
             chain = chain.then(function () {
-                ObebeMayoreoStore.revertirInventarioDesdePedido(p);
+                try {
+                    ObebeMayoreoStore.revertirInventarioDesdePedido(p);
+                } catch (errInv) {
+                    console.warn('[mayoreo-pedidos] revertir inventario mayoreo al eliminar', errInv);
+                }
             });
         }
         return chain.then(function () {
-            restaurarEarlyAccessPorItemsPedido(p.items || []);
+            marcarPedidoEliminado(pedidoId);
             var fresh = findPedido(pedidoId);
             if (fresh.idx >= 0) {
                 fresh.todos.splice(fresh.idx, 1);
                 setPedidos(fresh.todos);
             }
+            try {
+                restaurarEarlyAccessPorItemsPedido(itemsPedido);
+                if (global.ObebeComprasStore && ObebeComprasStore.getAll) {
+                    sincronizarFilasComprasConPedidos(ObebeComprasStore.getAll());
+                }
+            } catch (errEarly) {
+                console.warn('[mayoreo-pedidos] restaurar early al eliminar', errEarly);
+            }
             borrarEmpaquePedidoObebe(pedidoId);
-            return { ok: true };
+            var pushCompras = (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.pushComprasAhora)
+                ? ObebeAdminModulosCloud.pushComprasAhora().catch(function () { return { ok: false }; })
+                : Promise.resolve({ ok: true });
+            var pushEarly = (global.ObebeAdminMayoreoCloud &&
+                ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty)
+                ? ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty({ forzarVacio: true })
+                    .catch(function () { return { ok: false }; })
+                : Promise.resolve({ ok: true });
+            var pushP = (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.pushMayoreoNatyNow)
+                ? ObebeAdminMayoreoCloud.pushMayoreoNatyNow().catch(function () {
+                    return { ok: false };
+                })
+                : Promise.resolve({ ok: true, offline: true });
+            return Promise.all([pushCompras, pushEarly, pushP]).then(function () {
+                return { ok: true, eliminadoId: pedidoId };
+            });
+        }).catch(function (err) {
+            return {
+                ok: false,
+                error: (err && err.message) || 'No se pudo eliminar el pedido.'
+            };
         });
     }
 

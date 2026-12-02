@@ -1349,12 +1349,6 @@
                             cntEarly.textContent = (cntEarly.textContent || '') + ' · Actualizando Early…';
                         }
                         var chain = Promise.resolve();
-                        var cloud = global.ObebeAdminMayoreoCloud;
-                        if (cloud && cloud.pullMayoreoNatyDesdeNube) {
-                            chain = chain.then(function () {
-                                return promesaConTiempo(cloud.pullMayoreoNatyDesdeNube(), 12000);
-                            });
-                        }
                         if (global.ObebeAdminModulosCloud &&
                             ObebeAdminModulosCloud.syncComprasParaMayoreoCliente) {
                             chain = chain.then(function () {
@@ -1363,13 +1357,26 @@
                                     12000
                                 );
                             });
+                        } else {
+                            var cloud = global.ObebeAdminMayoreoCloud;
+                            if (cloud && cloud.pullMayoreoNatyDesdeNube) {
+                                chain = chain.then(function () {
+                                    return promesaConTiempo(cloud.pullMayoreoNatyDesdeNube(), 12000);
+                                });
+                            }
                         }
                         chain.then(function () {
-                            if (global.ObebeAdminData && ObebeAdminData.combinarInventarioConComprasEarly) {
-                                filasInv = ObebeAdminData.combinarInventarioConComprasEarly(filasInv || []);
-                            }
+                            invalidarCacheFilasInvPedidos();
+                            var baseRaw = (opts.filasInv && opts.filasInv.length)
+                                ? opts.filasInv
+                                : (filasInv || []).filter(function (r) { return !r.soloComprasEarly; });
+                            filasInv = filasInvConEarly(baseRaw);
+                            if (opts.filasInv !== undefined) opts.filasInv = baseRaw;
                             pintarTrasModo();
-                        }).catch(pintarTrasModo);
+                        }).catch(function () {
+                            invalidarCacheFilasInvPedidos();
+                            pintarTrasModo();
+                        });
                     } else {
                         pintarTrasModo();
                     }
@@ -1453,15 +1460,27 @@
                         variant: 'danger'
                     }).then(function (ok) {
                         if (!ok) return;
-                        Promise.resolve(ObebeMayoreoPedidosStore.eliminarPedido(delId, clienteKey)).then(function (res) {
-                            if (!res.ok) {
-                                ObebeAdminDialog.alert({ title: 'Error', message: res.error });
+                        var delP = Promise.resolve(ObebeMayoreoPedidosStore.eliminarPedido(delId, clienteKey));
+                        var delBusy = global.ObebeAdminDialog && ObebeAdminDialog.mientras
+                            ? ObebeAdminDialog.mientras(delP, 'Eliminando pedido…')
+                            : delP;
+                        delBusy.then(function (res) {
+                            if (!res || !res.ok) {
+                                ObebeAdminDialog.alert({
+                                    title: 'Error',
+                                    message: (res && res.error) || 'No se pudo eliminar el pedido.'
+                                });
                                 return;
                             }
                             if (editingPedidoId === delId) cancelarEdicionPedido();
                             delete expandedPedidos[delId];
                             pintarHistorial();
                             if (opts.onInventarioActualizado) opts.onInventarioActualizado();
+                        }).catch(function (err) {
+                            ObebeAdminDialog.alert({
+                                title: 'Error',
+                                message: (err && err.message) || 'No se pudo eliminar el pedido.'
+                            });
                         });
                     });
                     return;
@@ -1806,13 +1825,25 @@
                         variant: 'danger'
                     }).then(function (ok) {
                         if (!ok) return;
-                        Promise.resolve(ObebeMayoreoPedidosStore.eliminarPedido(delIdOb)).then(function (resOb) {
-                            if (!resOb.ok) {
-                                ObebeAdminDialog.alert({ title: 'Error', message: resOb.error });
+                        var delPOb = Promise.resolve(ObebeMayoreoPedidosStore.eliminarPedido(delIdOb));
+                        var delBusyOb = global.ObebeAdminDialog && ObebeAdminDialog.mientras
+                            ? ObebeAdminDialog.mientras(delPOb, 'Eliminando pedido…')
+                            : delPOb;
+                        delBusyOb.then(function (resOb) {
+                            if (!resOb || !resOb.ok) {
+                                ObebeAdminDialog.alert({
+                                    title: 'Error',
+                                    message: (resOb && resOb.error) || 'No se pudo eliminar el pedido.'
+                                });
                                 return;
                             }
                             if (opts.onInventarioActualizado) opts.onInventarioActualizado();
                             actualizarVistaPedidos();
+                        }).catch(function (errOb) {
+                            ObebeAdminDialog.alert({
+                                title: 'Error',
+                                message: (errOb && errOb.message) || 'No se pudo eliminar el pedido.'
+                            });
                         });
                     });
                 }

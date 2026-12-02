@@ -1452,6 +1452,12 @@
         }
     }
 
+    function ocultarCargaLogin() {
+        if (window.ObebeAdminDialog && ObebeAdminDialog.forzarOcultarOcupado) {
+            ObebeAdminDialog.forzarOcultarOcupado();
+        }
+    }
+
     function iniciarAppTrasLogin(user) {
         var inicio = ObebeAdminAuth.esMayoreoCliente(user) ? 'dashboard_mayoreo' : 'dashboard';
         if (ObebeAdminAuth.esMayoreoCliente(user)) {
@@ -1482,7 +1488,7 @@
             }).catch(function () {
                 mantenimientoMayoreoLocal();
                 renderModulo(vistaActual);
-            });
+            }).then(ocultarCargaLogin, ocultarCargaLogin);
             return;
         }
         mantenimientoMayoreoLocal();
@@ -1520,7 +1526,7 @@
             elContent.insertAdjacentHTML('afterbegin',
                 '<div class="admin-banner">' + esc((err && err.message) || 'No se pudieron cargar los datos.') +
                 ' · Verifica conexión y recarga la página.</div>');
-        });
+        }).then(ocultarCargaLogin, ocultarCargaLogin);
     }
 
     function mostrarApp(user) {
@@ -1571,19 +1577,34 @@
             var pass = form.password.value;
             var btn = form.querySelector('button[type="submit"]');
             if (btn) btn.disabled = true;
+            if (window.ObebeAdminDialog && ObebeAdminDialog.mostrarOcupado) {
+                ObebeAdminDialog.mostrarOcupado('Iniciando sesión…');
+            }
             ObebeAdminAuth.iniciarSesion(correo, pass).then(function (res) {
-                if (btn) btn.disabled = false;
                 if (!res.ok) {
+                    if (window.ObebeAdminDialog && ObebeAdminDialog.forzarOcultarOcupado) {
+                        ObebeAdminDialog.forzarOcultarOcupado();
+                    }
+                    if (btn) btn.disabled = false;
                     err.textContent = res.error || 'No se pudo iniciar sesión.';
                     return;
                 }
+                var busyTxt = document.getElementById('adminBusyText');
+                if (busyTxt) busyTxt.textContent = 'Cargando panel…';
                 try {
                     mostrarApp(res.user);
                 } catch (ex) {
+                    if (window.ObebeAdminDialog && ObebeAdminDialog.forzarOcultarOcupado) {
+                        ObebeAdminDialog.forzarOcultarOcupado();
+                    }
+                    if (btn) btn.disabled = false;
                     err.textContent = 'Error al abrir el panel. Recarga la página (Ctrl+F5).';
                     console.error('[admin-app] mostrarApp', ex);
                 }
             }).catch(function (ex) {
+                if (window.ObebeAdminDialog && ObebeAdminDialog.forzarOcultarOcupado) {
+                    ObebeAdminDialog.forzarOcultarOcupado();
+                }
                 if (btn) btn.disabled = false;
                 err.textContent = (ex && ex.message) || 'Error de red al iniciar sesión.';
             });
@@ -1708,16 +1729,20 @@
     });
 
     document.addEventListener('obebe-compras-early-access', function () {
-        if (vistaActual === 'compras' && window.ObebeAdminCompras) {
-            var comprasMount = document.getElementById('adminComprasMount');
-            if (comprasMount) ObebeAdminCompras.mount(comprasMount);
-        }
+        /* En Compras no remontar: el módulo ya pintó; remount pisaba early access. */
         if (vistaActual === 'pedidos_mayoreo' && ObebeAdminAuth.esMayoreoCliente(userActual)) {
             if (datosCache && ObebeAdminData.combinarInventarioConComprasEarly) {
-                datosCache.filas = ObebeAdminData.combinarInventarioConComprasEarly(datosCache.filas || []);
+                var baseInv = (datosCache.filas || []).filter(function (r) {
+                    return !(r && r.soloComprasEarly);
+                });
+                datosCache.filas = ObebeAdminData.combinarInventarioConComprasEarly(baseInv);
             }
             if (ObebeAdminMayoreoPedidos.refrescarCatalogoDesdeCache && datosCache) {
-                ObebeAdminMayoreoPedidos.refrescarCatalogoDesdeCache(datosCache.filas || []);
+                ObebeAdminMayoreoPedidos.refrescarCatalogoDesdeCache(
+                    (datosCache.filas || []).filter(function (r) {
+                        return !(r && r.soloComprasEarly);
+                    })
+                );
             }
         }
     });

@@ -207,6 +207,24 @@ a { color: var(--admin-accent); }
 
 .admin-btn-success:hover { background: #187a42; }
 
+.admin-btn-gold {
+    background: #c9a227;
+    color: #1a1408;
+    border: none;
+}
+
+.admin-btn-gold:hover {
+    background: #b8911f;
+    color: #120e06;
+}
+
+.admin-compras-zone-toolbar .admin-btn-gold,
+.admin-compras-zone-toolbar .admin-btn-warn,
+.admin-compras-zone-toolbar .admin-btn-upload,
+.admin-compras-zone-toolbar .admin-btn-danger {
+    width: auto;
+}
+
 .admin-btn-danger:hover {
     background: #f77;
 }
@@ -228,6 +246,26 @@ html[data-admin-theme="light"] .admin-btn-warn {
 
 html[data-admin-theme="light"] .admin-btn-warn:hover {
     color: #3d2800;
+}
+
+/* Azul “subida” — distinto del teal de Editar y del ámbar de early access */
+.admin-btn-upload {
+    background: #4f8fd9;
+    color: #fff;
+    border: none;
+}
+
+.admin-btn-upload:hover {
+    background: #3f7fc7;
+    color: #fff;
+}
+
+html[data-admin-theme="light"] .admin-btn-upload {
+    background: #3b7cc4;
+}
+
+html[data-admin-theme="light"] .admin-btn-upload:hover {
+    background: #2f6aad;
 }
 
 .admin-btn-success {
@@ -3195,18 +3233,12 @@ body.admin-ped-filtros-open {
     box-shadow: inset 3px 0 0 var(--admin-accent);
 }
 
-.admin-compras-wrap tr.admin-compras-row--apartado-mayoreo td {
-    background: color-mix(in srgb, #c62828 16%, var(--admin-surface-2));
-}
-
-.admin-compras-wrap tr.admin-compras-row--apartado-mayoreo td:first-child {
-    box-shadow: inset 3px 0 0 #c62828;
-}
-
+.admin-compras-wrap tr.admin-compras-row--apartado-mayoreo td,
 .admin-compras-wrap tr.admin-compras-row--apartado-manual td {
-    background: color-mix(in srgb, #ef6c00 14%, var(--admin-surface-2));
+    background: color-mix(in srgb, #ef6c00 16%, var(--admin-surface-2));
 }
 
+.admin-compras-wrap tr.admin-compras-row--apartado-mayoreo td:first-child,
 .admin-compras-wrap tr.admin-compras-row--apartado-manual td:first-child {
     box-shadow: inset 3px 0 0 #ef6c00;
 }
@@ -4930,7 +4962,7 @@ body.admin-mayoreo-envio-lock {
     align-items: center;
     gap: 0.75rem;
     flex-wrap: wrap;
-    padding: 0.35rem 0 0.65rem;
+    padding: 0.45rem 0.85rem 0.65rem 1rem;
 }
 
 .admin-inv-pager-btns {

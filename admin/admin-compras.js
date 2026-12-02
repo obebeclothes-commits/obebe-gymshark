@@ -32,9 +32,8 @@
     }
 
     function htmlSelectApartadoPiezas(f, qty, maxStock) {
-        var max = Math.max(0, Math.floor(maxStock || 0));
         var cur = qty > 0 ? qty : 0;
-        if (cur > max) cur = max;
+        var max = Math.max(0, Math.floor(maxStock || 0), cur);
         var opts = '<option value="">0</option>';
         var i;
         for (i = 1; i <= max; i++) {
@@ -229,6 +228,18 @@
         }
     }
 
+    /** EarlyStore solo refleja filas con earlyAccess=true (evita “fantasmas” que ocultan el botón). */
+    function sincronizarEarlyStoreDesdeFilas() {
+        if (!global.ObebeComprasEarlyStore || !ObebeComprasEarlyStore.reemplazarRefs) return;
+        var refs = [];
+        filas.forEach(function (f) {
+            if (!f || !f.earlyAccess || f.enTienda) return;
+            var r = refNumeroFila(f);
+            if (!isNaN(r) && r > 0) refs.push(r);
+        });
+        ObebeComprasEarlyStore.reemplazarRefs(refs);
+    }
+
     function prepararFilasParaVista() {
         if (global.ObebeMayoreoPedidosStore && ObebeMayoreoPedidosStore.sincronizarFilasComprasConPedidos) {
             var sync = ObebeMayoreoPedidosStore.sincronizarFilasComprasConPedidos(filas);
@@ -249,6 +260,7 @@
             ObebeComprasStore.reemplazar(filas);
             filas = ObebeComprasStore.getAll();
         }
+        sincronizarEarlyStoreDesdeFilas();
     }
 
     function syncFilaCompras(f) {
@@ -373,9 +385,9 @@
             return htmlSelectApartadoPiezas(f, cantidadApartadoFila(f), stockFilaCompras(f));
         }
         if (c === COL_AA_APARTADO) {
-            var txtAa = celdaApartadoMarcada(f)
-                ? 'Apartado'
-                : (etiquetaClienteApartado(f) || String((f.celdas && f.celdas[c]) || ''));
+            var storedAa = String((f.celdas && f.celdas[c]) || '').trim();
+            var cliAa = etiquetaClienteApartado(f);
+            var txtAa = cliAa || storedAa || (celdaApartadoMarcada(f) ? 'Apartado' : '');
             return '<td><span class="admin-inv-readonly admin-compras-col-cliente-mayoreo">' +
                 esc(txtAa) + '</span></td>';
         }
@@ -481,8 +493,10 @@
     }
 
     function claseFilaCompras(f) {
-        if (celdaApartadoMarcada(f)) return ' class="admin-compras-row--apartado-manual"';
-        if (filaApartadaMayoreo(f)) return ' class="admin-compras-row--apartado-mayoreo"';
+        /* Naranja: apartado mayoreo (pedido early) o apartado manual con piezas en AB. */
+        if (filaApartadaMayoreo(f) || celdaApartadoMarcada(f) || f.earlyAccessSuspendidoPorPedido) {
+            return ' class="admin-compras-row--apartado-manual"';
+        }
         if (f.earlyAccess) return ' class="admin-compras-row--early"';
         return '';
     }
@@ -503,9 +517,19 @@
 
     /** Hay al menos una fila ya enviada a early access (Naty la ve en Pedidos). */
     function hayEarlyAccessEnCompras() {
-        return filasActivasEnCompras().some(function (f) {
-            return !!f.earlyAccess;
-        });
+        return filasActivasEnCompras().some(function (f) { return !!f.earlyAccess; });
+    }
+
+    /** Asegura ref numérica en columna imagen antes de marcar early / publicar. */
+    function asegurarRefFilaCompras(f) {
+        if (!f || !f.celdas) return 0;
+        var r = refNumeroFila(f);
+        if (!isNaN(r) && r > 0) return r;
+        var idx = idxCols();
+        var col = idx.imagen != null ? idx.imagen : 0;
+        var next = siguienteRefCompras();
+        f.celdas[col] = String(next);
+        return next;
     }
 
     function hayComprasPendientesEarly() {
@@ -540,11 +564,10 @@
     }
 
     function esFilaTabla1Nuevas(f) {
-        if (f.earlyAccess || f.enTienda) return false;
+        if (!f || f.earlyAccess || f.enTienda) return false;
         if (f.earlyAccessSuspendidoPorPedido || f.mayoreoPublicarPendiente) return false;
         var ref = refNumeroFila(f);
         if (refApartadaEnPedidoMayoreo(ref)) return false;
-        if (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.tieneRef(ref)) return false;
         return true;
     }
 
@@ -564,13 +587,13 @@
     }
 
     /**
-     * Candidatas a inventario: filas activas en Compras.
+     * Candidatas a inventario: solo filas ya en early access.
      * Las marcadas en AB (Apartado) también suben; no salen en la web.
-     * Se excluyen solo las reservadas por pedido mayoreo (aún en flujo Naty).
+     * Se excluyen las reservadas por pedido mayoreo (aún en flujo Naty).
      */
     function filtrarCandidatasSubirInventario(lista) {
         return (lista || []).filter(function (f) {
-            if (!f || f.enTienda) return false;
+            if (!f || f.enTienda || !f.earlyAccess) return false;
             if (filaReservadaMayoreo(f) && !celdaApartadoMarcada(f)) return false;
             return true;
         });
@@ -753,7 +776,7 @@
     }
 
     function botonComprasEarlyAccess() {
-        return '<button type="button" class="admin-btn admin-btn-primary admin-btn-compact admin-compras-early">Subir a early access</button>';
+        return '<button type="button" class="admin-btn admin-btn-warn admin-btn-compact admin-compras-early">Subir a early access</button>';
     }
 
     function botonExportarCompras() {
@@ -761,27 +784,31 @@
     }
 
     function botonSubirInventario() {
-        return '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact admin-compras-subir-inv">Subir a inventario</button>';
+        return '<button type="button" class="admin-btn admin-btn-upload admin-btn-compact admin-compras-subir-inv">Subir a inventario</button>';
     }
 
-    function botonesComprasExtrasEarly() {
-        return '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact admin-compras-quitar-early">Quitar early access</button>';
+    function botonQuitarEarlyAccess() {
+        return '<button type="button" class="admin-btn admin-btn-danger admin-btn-compact admin-compras-quitar-early">Quitar early access</button>';
     }
 
     function renderComprasToolbar() {
         var on = editandoZona === ZONA_COMPRAS;
-        var btnEarly = hayComprasPendientesEarly() ? botonComprasEarlyAccess() : '';
-        var btnSubir = filasActivasEnCompras().length ? botonSubirInventario() : '';
-        var postEarly = hayEarlyAccessEnCompras() ? botonesComprasExtrasEarly() : '';
+        var tieneEarly = hayEarlyAccessEnCompras();
+        var tienePendientes = hayComprasPendientesEarly();
+        /* Pendientes → Subir; si ya hay early y no quedan pendientes → Quitar (mismo lugar). */
+        var btnEarlyCtrl = tienePendientes
+            ? botonComprasEarlyAccess()
+            : (tieneEarly ? botonQuitarEarlyAccess() : '');
+        var btnSubir = tieneEarly ? botonSubirInventario() : '';
         if (on) {
             return '<div class="admin-compras-zone-toolbar admin-compras-zone-toolbar--edit">' +
                 '<div class="admin-compras-zone-toolbar-grp admin-compras-zone-toolbar-grp--izq">' +
                 '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact admin-compras-add-row">+ Fila</button>' +
-                btnEarly +
+                btnEarlyCtrl +
                 '<button type="button" class="admin-btn admin-btn-danger admin-btn-compact admin-compras-borrar">Eliminar</button>' +
                 '</div>' +
                 '<div class="admin-compras-zone-toolbar-grp admin-compras-zone-toolbar-grp--der">' +
-                btnSubir + postEarly + botonExportarCompras() +
+                btnSubir + botonExportarCompras() +
                 '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" id="adminComprasCancelar">Cancelar</button>' +
                 '<button type="button" class="admin-btn admin-btn-primary admin-btn-compact" id="adminComprasGuardar">Guardar</button>' +
                 '</div></div>';
@@ -789,10 +816,10 @@
         return '<div class="admin-compras-zone-toolbar admin-compras-zone-toolbar--vista">' +
             '<div class="admin-compras-zone-toolbar-grp admin-compras-zone-toolbar-grp--izq">' +
             '<button type="button" class="admin-btn admin-btn-primary admin-btn-compact" id="adminComprasEditar">Editar</button>' +
-            btnEarly +
+            btnEarlyCtrl +
             '</div>' +
             '<div class="admin-compras-zone-toolbar-grp admin-compras-zone-toolbar-grp--der">' +
-            btnSubir + postEarly + botonExportarCompras() +
+            btnSubir + botonExportarCompras() +
             '</div></div>';
     }
 
@@ -1081,8 +1108,8 @@
     }
 
     function filasSinEarlyAccess() {
-        return filas.filter(function (f) {
-            return esFilaTabla1Nuevas(f);
+        return filasActivasEnCompras().filter(function (f) {
+            return !f.earlyAccess;
         });
     }
 
@@ -1211,13 +1238,14 @@
     }
 
     /**
-     * Por ahora: sin early access verde.
-     * No dispara evento ni re-pinta si ya está limpio (evita bucle mount ↔ early-access).
+     * One-shot histórico: limpia verdes inconsistentes una sola vez.
+     * Si la clave ya existe, NO vuelve a quitar early access (para no borrar
+     * un early access recién activado al remontar Compras).
      */
     function desmarcarTodoVerdeEarlyAccess(root) {
         var yaHecho = false;
         try { yaHecho = !!localStorage.getItem(KEY_QUITAR_VERDE_TODO); } catch (e0) { /* ignore */ }
-        if (yaHecho && !hayEarlyAccessLocal()) {
+        if (yaHecho) {
             return Promise.resolve({ ok: true, omitido: true, n: 0 });
         }
         var clearTs = Date.now();
@@ -1229,13 +1257,8 @@
         }
         try { localStorage.setItem(KEY_QUITAR_VERDE_TODO, String(clearTs)); } catch (e1) { /* */ }
         try { localStorage.setItem('obebe_compras_reparo_verdes_undo_20261127c', 'replaced'); } catch (e2) { /* */ }
-        if (n) {
-            aviso = 'Se quitó el marcado verde (early access) de Compras.';
-            if (root) pintar(root);
-            /* No disparar obebe-compras-early-access aquí: remonta Compras y trababa el navegador. */
-        } else if (!yaHecho) {
-            aviso = 'Early access desmarcado (nada estaba en verde).';
-        }
+        aviso = '';
+        if (n && root) pintar(root);
         var pushEarly = (global.ObebeAdminMayoreoCloud &&
             ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty)
             ? ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty({ forzarVacio: true })
@@ -1301,9 +1324,10 @@
         var partes = [];
         if (quitadas) partes.push('se quitaron ' + quitadas + ' ref(s)');
         if (restadas) partes.push('se restaron piezas en ' + restadas + ' ref(s)');
-        aviso = (partes.length ? partes.join('; ') : 'No había coincidencias') +
-            ' (ventas Naty, ' + pzas + ' pza(s)).';
-        pintar(root);
+        aviso = partes.length
+            ? (partes.join('; ') + ' (ventas Naty, ' + pzas + ' pza(s)).')
+            : '';
+        if (root) pintar(root);
         return Promise.resolve({ ok: true, quitadas: quitadas, restadas: restadas, pzas: pzas });
     }
 
@@ -1436,7 +1460,7 @@
         var n = activas.length;
         ObebeAdminDialog.confirm({
             title: '¿Quitar early access?',
-            message: 'Naty dejará de ver ' + n + ' artículo(s) en Pedidos (filtro Early access). Volverán a la tabla de pendientes. Las fotos en columna J se conservan.',
+            message: 'Los clientes de mayoreo dejarán de ver ' + n + ' artículo(s) en Pedidos (filtro Early access).',
             confirmText: 'Sí, quitar early access',
             cancelText: 'Cancelar',
             cancelDanger: true,
@@ -1452,15 +1476,27 @@
                 if (ids[f.id]) {
                     f.earlyAccess = false;
                     f.earlyAccessEn = null;
+                    f.actualizadoEn = Date.now();
                 }
             });
             if (global.ObebeComprasEarlyStore && refs.length) {
                 ObebeComprasEarlyStore.quitarRefs(refs);
             }
+            sincronizarEarlyStoreDesdeFilas();
             persistir();
-            aviso = 'Early access quitado en ' + n + ' artículo(s).';
-            document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
-            pintar(root);
+            setAvisoTemporal('Early access quitado en ' + n + ' artículo(s).', root, 5000);
+            var pushQuitar = (global.ObebeAdminModulosCloud &&
+                ObebeAdminModulosCloud.pushComprasAhora)
+                ? ObebeAdminModulosCloud.pushComprasAhora()
+                : Promise.resolve({ ok: true });
+            var pubQuitar = (global.ObebeAdminMayoreoCloud &&
+                ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty)
+                ? ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty({ forzarVacio: true })
+                : Promise.resolve({ ok: true });
+            Promise.all([pushQuitar, pubQuitar]).catch(function () { /* ignore */ })
+                .then(function () {
+                    document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
+                });
         });
     }
 
@@ -1474,8 +1510,8 @@
         }
         var n = pendientes.length;
         ObebeAdminDialog.confirm({
-            title: '¿Early access para Naty?',
-            message: 'Naty verá ' + n + ' artículo(s) en Pedidos (early access) sin publicarlos en la web. No se suben al inventario hasta Subir a inventario. Se llenan fotos en columna J y se marcan en verde en esta tabla.',
+            title: '¿Subir a early access?',
+            message: 'Los clientes de mayoreo verán ' + n + ' artículo' + (n === 1 ? '' : 's') + ' en early access.',
             confirmText: 'Sí, activar early access',
             cancelText: 'Cancelar',
             variant: 'ok',
@@ -1484,29 +1520,45 @@
         }).then(function (ok) {
             if (!ok) return;
             aviso = '';
-            try { localStorage.removeItem(KEY_QUITAR_VERDE_TODO); } catch (eK) { /* */ }
             try { localStorage.removeItem('obebe_compras_early_clear_ts'); } catch (eC) { /* */ }
-            var refs = global.ObebeComprasEarlyStore
-                ? ObebeComprasEarlyStore.refsDesdeFilas(pendientes)
-                : [];
             var t = Date.now();
             var ids = {};
+            var refs = [];
             pendientes.forEach(function (f) { ids[f.id] = true; });
             filas.forEach(function (f) {
-                if (ids[f.id]) {
-                    f.earlyAccess = true;
-                    f.earlyAccessEn = t;
-                    asignarFotoColJ(f);
-                }
+                if (!ids[f.id]) return;
+                var refN = asegurarRefFilaCompras(f);
+                if (refN > 0) refs.push(refN);
+                f.earlyAccess = true;
+                f.earlyAccessEn = t;
+                f.actualizadoEn = t;
+                f.earlyAccessSuspendidoPorPedido = false;
+                f.mayoreoPublicarPendiente = false;
+                asignarFotoColJ(f);
             });
             if (global.ObebeComprasEarlyStore && refs.length) {
                 ObebeComprasEarlyStore.marcarRefs(refs);
             }
+            sincronizarEarlyStoreDesdeFilas();
             persistir();
-            aviso = 'Early access activo para ' + n + ' artículo(s). Naty ya puede pedirlos en Pedidos.';
-            document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
+            setAvisoTemporal(
+                'Los clientes de mayoreo verán ' + n + ' artículo' + (n === 1 ? '' : 's') + ' en early access.',
+                root,
+                5000
+            );
             subiendo = false;
-            pintar(root);
+            var pushCompras = (global.ObebeAdminModulosCloud &&
+                ObebeAdminModulosCloud.pushComprasAhora)
+                ? ObebeAdminModulosCloud.pushComprasAhora()
+                : Promise.resolve({ ok: true });
+            var pubEarly = (global.ObebeAdminMayoreoCloud &&
+                ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty)
+                ? ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty()
+                : Promise.resolve({ ok: true });
+            Promise.all([pushCompras, pubEarly]).catch(function () { /* local ya marcado */ })
+                .then(function () {
+                    document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
+                });
         });
     }
 
@@ -1514,7 +1566,7 @@
         if (subiendo || !global.ObebeAdminDialog || !global.ObebeAdminBackend) return;
         var candidatas = filtrarCandidatasSubirInventario(filasActivasEnCompras());
         if (!candidatas.length) {
-            aviso = 'No hay artículos en Compras para subir a inventario.';
+            aviso = 'Primero sube a early access. Luego podrás subir a inventario.';
             pintar(root);
             return;
         }

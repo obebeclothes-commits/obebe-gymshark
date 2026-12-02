@@ -6,6 +6,7 @@
     var KEY_LINEAS = 'obebe_mayoreo_lineas_v1';
     var KEY_VENTAS = 'obebe_mayoreo_ventas_v1';
     var KEY_PEDIDOS = 'obebe_mayoreo_pedidos_v1';
+    var KEY_PEDIDOS_ELIMINADOS = 'obebe_mayoreo_pedidos_eliminados_v1';
     var KEY_META = 'obebe_mayoreo_meta_v1';
     var KEY_META_COMPR = 'obebe_mayoreo_meta_compradores_naty';
 
@@ -371,37 +372,66 @@
         } catch (e) { /* ignore */ }
     }
 
+    function tsEarlyLista(list) {
+        var max = 0;
+        (list || []).forEach(function (c) {
+            if (!c) return;
+            var t = Number(c.earlyAccessEn) || Number(c.actualizadoEn) || 0;
+            if (t > max) max = t;
+        });
+        return max;
+    }
+
     function elegirComprasEarly(localE, cloudE, cloudEn, localEn) {
         localE = Array.isArray(localE) ? localE : [];
         cloudE = Array.isArray(cloudE) ? cloudE : [];
-        /* Un vaciado reciente (lista vacía + ts más nuevo) gana sobre early viejo en la nube. */
-        if (!localE.length && (localEn || 0) > (cloudEn || 0)) {
-            return { list: [], en: localEn || 0 };
-        }
-        if (!cloudE.length && (cloudEn || 0) > (localEn || 0)) {
-            return { list: [], en: cloudEn || 0 };
-        }
-        if (cloudE.length > localE.length) return { list: cloudE, en: cloudEn || Date.now() };
-        if (localE.length > cloudE.length) return { list: localE, en: localEn || 0 };
-        if ((cloudEn || 0) >= (localEn || 0)) return { list: cloudE, en: cloudEn || 0 };
-        return { list: localE, en: localEn || 0 };
+        localEn = Number(localEn) || 0;
+        cloudEn = Number(cloudEn) || 0;
+        /* El timestamp de publicación/vaciado manda; no la longitud de la lista. */
+        if (cloudEn > localEn) return { list: cloudE, en: cloudEn };
+        if (localEn > cloudEn) return { list: localE, en: localEn };
+        if (cloudE.length && !localE.length) return { list: cloudE, en: cloudEn || Date.now() };
+        if (localE.length && !cloudE.length) return { list: localE, en: localEn || Date.now() };
+        if (cloudE.length >= localE.length) return { list: cloudE, en: cloudEn || localEn || Date.now() };
+        return { list: localE, en: localEn || cloudEn || Date.now() };
+    }
+
+    function leerPedidosEliminadosLocal() {
+        var o = leerJson(KEY_PEDIDOS_ELIMINADOS, {});
+        return o && typeof o === 'object' ? o : {};
+    }
+
+    function filtrarPedidosEliminados(pedidos, eliminados) {
+        eliminados = eliminados || {};
+        return (pedidos || []).filter(function (p) {
+            return !(p && p.id && eliminados[String(p.id)]);
+        });
     }
 
     function packDesdeLocal() {
+        var meta = leerJson(KEY_META, {}) || {};
+        var eliminados = Object.assign(
+            {},
+            (meta.pedidosEliminados && typeof meta.pedidosEliminados === 'object')
+                ? meta.pedidosEliminados : {},
+            leerPedidosEliminadosLocal()
+        );
+        meta.pedidosEliminados = eliminados;
         var pack = {
             id: PACK_ID,
             clienteKey: 'naty',
             lineas: leerJson(KEY_LINEAS, []),
             ventas: leerJson(KEY_VENTAS, []),
-            pedidos: leerJson(KEY_PEDIDOS, []),
-            meta: leerJson(KEY_META, {}),
+            pedidos: filtrarPedidosEliminados(leerJson(KEY_PEDIDOS, []), eliminados),
+            meta: meta,
             metaCompradores: leerJson(KEY_META_COMPR, {}),
             actualizadoEn: Date.now()
         };
         var early = comprasEarlyDesdeStore();
         pack.comprasEarly = early;
         if (early.length) {
-            pack.comprasEarlyEn = Date.now();
+            /* No usar Date.now(): hinchaba localEn y bloqueaba early nuevo de la nube (Naty). */
+            pack.comprasEarlyEn = tsEarlyLista(early) || 0;
         } else {
             var clearTs = tsEarlyClearLocal();
             if (clearTs) pack.comprasEarlyEn = clearTs;
@@ -456,12 +486,18 @@
         );
         metaFus.ventasEliminadas = ventasElim;
         metaFus.ventasEliminadasHuellas = huellasElim;
+        metaFus.pedidosEliminados = fusionarVentasEliminadas(
+            (local.meta && local.meta.pedidosEliminados) || null,
+            (cloud.meta && cloud.meta.pedidosEliminados) || null
+        );
+        var pedidosFus = pedidosSinDuplicadoNaty2910(fusionarPorId(local.pedidos, cloud.pedidos));
+        pedidosFus = filtrarPedidosEliminados(pedidosFus, metaFus.pedidosEliminados);
         return {
             id: PACK_ID,
             clienteKey: 'naty',
             lineas: fusionarLineasMayoreo(local.lineas, cloud.lineas),
             ventas: fusionarVentasMayoreo(local.ventas, cloud.ventas, ventasElim, huellasElim),
-            pedidos: pedidosSinDuplicadoNaty2910(fusionarPorId(local.pedidos, cloud.pedidos)),
+            pedidos: pedidosFus,
             meta: metaFus,
             metaCompradores: fusionarObj(local.metaCompradores, cloud.metaCompradores),
             comprasEarly: pickEarly.list,
@@ -478,15 +514,29 @@
             pedidosAntes = localStorage.getItem(KEY_PEDIDOS) || '';
         } catch (e) { /* ignore */ }
         try {
+            var metaPack = pack.meta || {};
+            var eliminadosPack = Object.assign(
+                {},
+                leerPedidosEliminadosLocal(),
+                (metaPack.pedidosEliminados && typeof metaPack.pedidosEliminados === 'object')
+                    ? metaPack.pedidosEliminados : {}
+            );
+            metaPack.pedidosEliminados = eliminadosPack;
+            guardarJson(KEY_PEDIDOS_ELIMINADOS, eliminadosPack);
             guardarJson(KEY_LINEAS, pack.lineas || []);
             guardarJson(KEY_VENTAS, pack.ventas || []);
-            guardarJson(KEY_PEDIDOS, pack.pedidos || []);
-            guardarJson(KEY_META, pack.meta || {});
+            guardarJson(KEY_PEDIDOS, filtrarPedidosEliminados(pack.pedidos || [], eliminadosPack));
+            guardarJson(KEY_META, metaPack);
             guardarJson(KEY_META_COMPR, pack.metaCompradores || {});
             if (global.ObebeAdminModulosCloud &&
-                ObebeAdminModulosCloud.aplicarComprasEarlyEnLocal &&
-                pack.comprasEarly && pack.comprasEarly.length) {
-                ObebeAdminModulosCloud.aplicarComprasEarlyEnLocal(pack.comprasEarly);
+                ObebeAdminModulosCloud.aplicarComprasEarlyEnLocal) {
+                if (pack.comprasEarly && pack.comprasEarly.length) {
+                    ObebeAdminModulosCloud.aplicarComprasEarlyEnLocal(pack.comprasEarly);
+                    try { localStorage.removeItem('obebe_compras_early_clear_ts'); } catch (eClr) { /* */ }
+                } else if (Number(pack.comprasEarlyEn) > 0 &&
+                    ObebeAdminModulosCloud.limpiarComprasEarlyEnLocal) {
+                    ObebeAdminModulosCloud.limpiarComprasEarlyEnLocal(pack.comprasEarlyEn);
+                }
             }
             var pedidosDespues = '';
             try {
@@ -516,17 +566,26 @@
 
   function preservarEarlyEnPackSubida(merged, cloudSnap) {
         merged = Object.assign({}, merged || {});
-        var pick = elegirComprasEarly(
-            merged.comprasEarly,
-            cloudSnap && cloudSnap.comprasEarly,
-            cloudSnap && cloudSnap.comprasEarlyEn,
-            merged.comprasEarlyEn
-        );
         var earlyOb = comprasEarlyDesdeStore();
         var clearTs = tsEarlyClearLocal();
+        var localEn = earlyOb.length
+            ? (tsEarlyLista(earlyOb) || 0)
+            : (clearTs || Number(merged.comprasEarlyEn) || 0);
+        var pick = elegirComprasEarly(
+            earlyOb.length ? earlyOb : (merged.comprasEarly || []),
+            cloudSnap && cloudSnap.comprasEarly,
+            cloudSnap && cloudSnap.comprasEarlyEn,
+            localEn
+        );
+        /* Si la nube es más nueva, no pisarla con early local viejo al hacer push. */
+        if ((Number(cloudSnap && cloudSnap.comprasEarlyEn) || 0) > localEn) {
+            merged.comprasEarly = Array.isArray(cloudSnap.comprasEarly) ? cloudSnap.comprasEarly : [];
+            merged.comprasEarlyEn = cloudSnap.comprasEarlyEn;
+            return merged;
+        }
         if (earlyOb.length) {
             merged.comprasEarly = earlyOb;
-            merged.comprasEarlyEn = Date.now();
+            merged.comprasEarlyEn = Math.max(localEn, Date.now());
         } else if (clearTs && clearTs >= (pick.en || 0)) {
             merged.comprasEarly = [];
             merged.comprasEarlyEn = clearTs;

@@ -266,37 +266,20 @@
     /** Escribe filas early en localStorage compras (NATY / catálogo pedidos). */
     function aplicarComprasEarlyEnLocal(comprasEarly) {
         comprasEarly = Array.isArray(comprasEarly) ? comprasEarly : [];
-        if (global.ObebeAdminCompras && ObebeAdminCompras.earlyAccessBloqueado &&
-            ObebeAdminCompras.earlyAccessBloqueado()) {
-            var localBloq = leerLocal(KEYS.compras);
-            var dirtyBloq = false;
-            localBloq.forEach(function (c) {
-                if (!c) return;
-                if (c.earlyAccess || c.earlyAccessEn) {
-                    c.earlyAccess = false;
-                    c.earlyAccessEn = null;
-                    dirtyBloq = true;
-                }
-            });
-            if (dirtyBloq) guardarLocal(KEYS.compras, localBloq);
-            if (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.reemplazarRefs) {
-                ObebeComprasEarlyStore.reemplazarRefs([]);
-            }
-            return { ok: true, early: 0, bloqueado: true };
+        if (!comprasEarly.length) {
+            return limpiarComprasEarlyEnLocal(Date.now());
         }
-        if (!comprasEarly.length) return { ok: true, early: 0 };
         var local = leerLocal(KEYS.compras);
+        /* Quita early local viejo; solo quedan las filas del pack actual (p. ej. sin PRUEBA). */
         var sinEarly = local.filter(function (c) {
             return !(c && c.earlyAccess && !c.enTienda);
         });
         var merged = fusionarPorId(sinEarly, comprasEarly);
         guardarLocal(KEYS.compras, merged);
-        if (comprasEarly.length) {
-            var ts = Math.max.apply(null, comprasEarly.map(function (c) {
-                return Number(c.actualizadoEn) || 0;
-            }).concat([Date.now()]));
-            guardarTsCompras(ts);
-        }
+        var ts = Math.max.apply(null, comprasEarly.map(function (c) {
+            return Number(c.earlyAccessEn) || Number(c.actualizadoEn) || 0;
+        }).concat([Date.now()]));
+        guardarTsCompras(ts);
         sincronizarEarlyRefsDesdeCompras(merged);
         try {
             document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
@@ -304,31 +287,90 @@
         return { ok: true, early: comprasEarly.length, compras: merged.length };
     }
 
-    /** NATY (mayoreo): siempre prioriza compras de la nube (evita caché local vieja en otra PC). */
+    /** Quita flags early locales cuando la nube publicó un vaciado (comprasEarlyEn). */
+    function limpiarComprasEarlyEnLocal(clearEn) {
+        var local = leerLocal(KEYS.compras);
+        var n = 0;
+        var cleaned = local.map(function (c) {
+            if (!c || !c.earlyAccess || c.enTienda) return c;
+            n += 1;
+            return Object.assign({}, c, {
+                earlyAccess: false,
+                earlyAccessEn: null,
+                earlyAccessSuspendidoPorPedido: false,
+                mayoreoPublicarPendiente: false,
+                actualizadoEn: Math.max(Number(c.actualizadoEn) || 0, Number(clearEn) || Date.now())
+            });
+        });
+        if (n) {
+            guardarLocal(KEYS.compras, cleaned);
+            guardarTsCompras(Number(clearEn) || Date.now());
+        }
+        if (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.reemplazarRefs) {
+            ObebeComprasEarlyStore.reemplazarRefs([]);
+        }
+        if (n) {
+            try {
+                document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
+            } catch (e) { /* ignore */ }
+        }
+        return { ok: true, quitados: n };
+    }
+
+    /** NATY (mayoreo): always prefer mayoreo_naty.comprasEarly over entregas (evita early viejo). */
     function syncComprasParaMayoreoCliente() {
         if (!canSync()) return Promise.resolve({ ok: false, offline: true });
-        return leerEntregasCloud().then(function (cloud) {
-            var cloudCompras = Array.isArray(cloud.compras) ? cloud.compras : [];
-            var earlyCloud = cloudCompras.filter(function (c) {
+        var pullMayoreo = (global.ObebeAdminMayoreoCloud &&
+            ObebeAdminMayoreoCloud.pullMayoreoNatyDesdeNube)
+            ? ObebeAdminMayoreoCloud.pullMayoreoNatyDesdeNube()
+            : Promise.resolve({ ok: true });
+        return pullMayoreo.then(function () {
+            /* Snapshot early de mayoreo_naty (fuente de verdad) antes de mezclar entregas. */
+            var earlySnap = leerLocal(KEYS.compras).filter(function (c) {
                 return c && c.earlyAccess && !c.enTienda;
+            });
+            return leerEntregasCloud().then(function (cloud) {
+                return { cloud: cloud, earlySnap: earlySnap };
+            });
+        }).then(function (pack) {
+            var cloud = pack.cloud || {};
+            var earlySnap = pack.earlySnap || [];
+            var cloudCompras = Array.isArray(cloud.compras) ? cloud.compras : [];
+            /* Entregas no debe reintroducir early borrado: mezclar sin flags early. */
+            var cloudComprasSinEarly = cloudCompras.map(function (c) {
+                if (!c || !c.earlyAccess) return c;
+                return Object.assign({}, c, {
+                    earlyAccess: false,
+                    earlyAccessEn: null,
+                    earlyAccessSuspendidoPorPedido: false,
+                    mayoreoPublicarPendiente: false
+                });
             });
             if (cloud.comprasActualizadoEn) {
                 guardarTsCompras(cloud.comprasActualizadoEn);
             }
             var merged;
-            if (earlyCloud.length) {
-                merged = fusionarPorId(leerLocal(KEYS.compras), cloudCompras);
-            } else if (cloudCompras.length) {
-                merged = fusionarPorId(leerLocal(KEYS.compras), cloudCompras);
+            if (cloudComprasSinEarly.length) {
+                merged = fusionarPorId(leerLocal(KEYS.compras), cloudComprasSinEarly);
+                guardarLocal(KEYS.compras, merged);
             } else {
-                return { ok: true, compras: 0, early: 0, vacio: true };
+                merged = leerLocal(KEYS.compras);
             }
-            guardarLocal(KEYS.compras, merged);
-            sincronizarEarlyRefsDesdeCompras(merged);
-            try {
-                document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
-            } catch (e) { /* ignore */ }
-            return { ok: true, compras: merged.length, early: earlyCloud.length, fuente: 'entregas' };
+            if (earlySnap.length) {
+                aplicarComprasEarlyEnLocal(earlySnap);
+            } else {
+                limpiarComprasEarlyEnLocal(Date.now());
+            }
+            merged = leerLocal(KEYS.compras);
+            var earlyFinal = (merged || []).filter(function (c) {
+                return c && c.earlyAccess && !c.enTienda;
+            }).length;
+            return {
+                ok: true,
+                compras: (merged || []).length,
+                early: earlyFinal,
+                fuente: 'entregas+mayoreo'
+            };
         }).catch(function (err) {
             console.warn('[admin-modulos-cloud] sync compras mayoreo', err);
             return { ok: false, error: (err && err.message) || String(err) };
@@ -474,29 +516,37 @@
         return leerLocal(KEYS.compras);
     }
 
+    function pushComprasAhora() {
+        if (!canSync()) return Promise.resolve({ ok: false, offline: true });
+        var compras = leerLocal(KEYS.compras);
+        return leerEntregasCloud().then(function (cloud) {
+            var borradas = fusionarBorradas(cloud.borradas);
+            var entregas = filtrarEntregasBorradas(
+                partirEntregas(leerLocal(KEYS.entregas)).entregas,
+                borradas
+            );
+            var sucBorradas = fusionarBorradasSucursales(cloud.sucursalesBorradas, leerBorradasSucursalesLocal());
+            var lineas = lineasSucursalesDesdeLocal();
+            guardarBorradasSucursalesLocal(sucBorradas);
+            return guardarEntregasCloud(entregas, lineas, compras, borradas, sucBorradas).then(function () {
+                return { ok: true, compras: (compras || []).length };
+            });
+        }).catch(function (err) {
+            console.warn('[admin-modulos-cloud] push compras ahora', err);
+            return { ok: false, error: (err && err.message) || String(err) };
+        });
+    }
+
     function programarPushCompras() {
         if (!canSync()) return;
         if (pushTimers.compras) clearTimeout(pushTimers.compras);
         pushTimers.compras = setTimeout(function () {
             pushTimers.compras = null;
-            var compras = leerLocal(KEYS.compras);
-            leerEntregasCloud().then(function (cloud) {
-                var borradas = fusionarBorradas(cloud.borradas);
-                var entregas = filtrarEntregasBorradas(
-                    partirEntregas(leerLocal(KEYS.entregas)).entregas,
-                    borradas
-                );
-                var sucBorradas = fusionarBorradasSucursales(cloud.sucursalesBorradas, leerBorradasSucursalesLocal());
-                var lineas = lineasSucursalesDesdeLocal();
-                guardarBorradasSucursalesLocal(sucBorradas);
-                return guardarEntregasCloud(entregas, lineas, compras, borradas, sucBorradas).then(function () {
-                    if (global.ObebeAdminMayoreoCloud &&
-                        ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) {
-                        return ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty();
-                    }
-                });
-            }).catch(function (err) {
-                console.warn('[admin-modulos-cloud] push compras', err);
+            pushComprasAhora().then(function () {
+                if (global.ObebeAdminMayoreoCloud &&
+                    ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) {
+                    return ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty();
+                }
             });
         }, 700);
     }
@@ -580,7 +630,9 @@
         syncSucursales: syncEntregasYSucursales,
         syncCompras: syncEntregasYSucursales,
         syncComprasParaMayoreoCliente: syncComprasParaMayoreoCliente,
+        pushComprasAhora: pushComprasAhora,
         aplicarComprasEarlyEnLocal: aplicarComprasEarlyEnLocal,
+        limpiarComprasEarlyEnLocal: limpiarComprasEarlyEnLocal,
         syncCotizador: syncCotizador,
         pushCotizadorNow: pushCotizadorNow,
         notifyApartadosSaved: function () { programarPush('apartados', KEYS.apartados); },
