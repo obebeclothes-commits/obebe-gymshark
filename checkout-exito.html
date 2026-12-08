@@ -13,6 +13,7 @@
     .result-folio { font-weight: 700; color: #1a1a1a; }
     .result-actions { display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; margin-top: 1.5rem; }
     .result-actions a { text-decoration: none; }
+    .result-status { font-size: 0.9rem; color: #666; min-height: 1.25rem; }
   </style>
 </head>
 <body>
@@ -20,21 +21,62 @@
     <h1>OBEBE CLOTHES</h1>
     <p>Gracias. Recibimos tu pago.</p>
     <p>Folio: <span class="result-folio" id="folio">—</span></p>
+    <p class="result-status" id="confirmStatus">Confirmando con Mercado Pago…</p>
     <p>Te contactaremos / enviaremos la guía cuando el pedido esté listo.</p>
     <div class="result-actions">
       <a class="checkout-btn" href="productos.html" style="padding:0.85rem 1.4rem;display:inline-block;color:#fff;">Seguir comprando</a>
     </div>
   </main>
+  <script src="obebe-data-config.js?v=20261208q"></script>
   <script>
     (function () {
       var p = new URLSearchParams(location.search);
       var f = p.get('folio') || '';
+      try {
+        if (!f) f = sessionStorage.getItem('obebe_checkout_folio') || '';
+      } catch (e) {}
       if (f) document.getElementById('folio').textContent = f;
       try { localStorage.removeItem('carrito'); } catch (e) {}
       try {
         sessionStorage.removeItem('obebe_checkout_rate');
         sessionStorage.removeItem('obebe_checkout_quote');
       } catch (e) {}
+
+      var statusEl = document.getElementById('confirmStatus');
+      if (!f) {
+        if (statusEl) statusEl.textContent = '';
+        return;
+      }
+      var cfg = window.OBEBE_DATA_CONFIG || {};
+      var url = cfg.confirmPaymentUrl;
+      var anon = cfg.supabaseAnonKey;
+      if (!url || !anon) {
+        if (statusEl) statusEl.textContent = 'Pago registrado. Prepararemos tu envío.';
+        return;
+      }
+      fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: anon,
+          Authorization: 'Bearer ' + anon
+        },
+        body: JSON.stringify({ folio: f })
+      })
+        .then(function (res) { return res.json().catch(function () { return {}; }); })
+        .then(function (data) {
+          if (!statusEl) return;
+          if (data && data.ok) {
+            statusEl.textContent = data.already
+              ? 'Pedido confirmado.'
+              : 'Pago confirmado. Generando guía de envío…';
+          } else {
+            statusEl.textContent = 'Pago recibido. Si la guía tarda, la generamos en breve.';
+          }
+        })
+        .catch(function () {
+          if (statusEl) statusEl.textContent = 'Pago recibido. Confirmaremos el envío en breve.';
+        });
     })();
   </script>
 </body>
