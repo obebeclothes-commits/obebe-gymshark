@@ -1308,6 +1308,132 @@ async function setAdminModuloBlob(body: Record<string, unknown>) {
   return { ok: true };
 }
 
+async function getPedidosOnline(body: Record<string, unknown>) {
+  const sb = adminClient();
+  const limit = Math.min(200, Math.max(1, Number(body.limit) || 50));
+  const { data: pedidos, error } = await sb
+    .from("pedidos")
+    .select(
+      "id,folio,estado,mp_status,mp_order_id,inventario_descontado,total_centavos,cliente_nombre,cliente_email,cliente_telefono,dest_cp,dest_municipio,dest_estado,paqueteria,servicio_envio,created_at,updated_at",
+    )
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  const ids = (pedidos || []).map((p) => p.id);
+  let enviosByPedido = new Map<number, Record<string, unknown>>();
+  let itemsByPedido = new Map<number, Record<string, unknown>[]>();
+  if (ids.length) {
+    const { data: envios, error: eErr } = await sb
+      .from("envios")
+      .select(
+        "id,pedido_id,estado,numero_guia,etiqueta_url,rastreo_url,error_mensaje,skydropx_shipment_id,paqueteria,servicio,updated_at",
+      )
+      .in("pedido_id", ids);
+    if (eErr) throw eErr;
+    for (const e of envios || []) {
+      enviosByPedido.set(Number(e.pedido_id), e as Record<string, unknown>);
+    }
+    const { data: items, error: iErr } = await sb
+      .from("pedido_items")
+      .select("pedido_id,nombre,cantidad,talla,color,precio_unitario_centavos")
+      .in("pedido_id", ids);
+    if (iErr) throw iErr;
+    for (const it of items || []) {
+      const pid = Number(it.pedido_id);
+      const arr = itemsByPedido.get(pid) || [];
+      arr.push(it as Record<string, unknown>);
+      itemsByPedido.set(pid, arr);
+    }
+  }
+  const rows = (pedidos || []).map((p) => {
+    const envio = enviosByPedido.get(Number(p.id)) || null;
+    const items = itemsByPedido.get(Number(p.id)) || [];
+    return {
+      id: p.id,
+      folio: p.folio,
+      estado: p.estado,
+      mpStatus: p.mp_status,
+      mpOrderId: p.mp_order_id,
+      inventarioDescontado: p.inventario_descontado === true,
+      totalCentavos: Number(p.total_centavos) || 0,
+      clienteNombre: p.cliente_nombre || "",
+      clienteEmail: p.cliente_email || "",
+      clienteTelefono: p.cliente_telefono || "",
+      destino: [p.dest_municipio, p.dest_estado, p.dest_cp].filter(Boolean).join(", "),
+      paqueteria: p.paqueteria || (envio?.paqueteria as string) || "",
+      servicio: p.servicio_envio || (envio?.servicio as string) || "",
+      createdAt: p.created_at,
+      updatedAt: p.updated_at,
+      envio: envio
+        ? {
+          estado: envio.estado || "",
+          numeroGuia: envio.numero_guia || "",
+          etiquetaUrl: envio.etiqueta_url || "",
+          rastreoUrl: envio.rastreo_url || "",
+          errorMensaje: envio.error_mensaje || "",
+          shipmentId: envio.skydropx_shipment_id || "",
+        }
+        : null,
+      items: items.map((it) => ({
+        nombre: it.nombre || "",
+        cantidad: Number(it.cantidad) || 0,
+        talla: it.talla || "",
+        color: it.color || "",
+        precioCentavos: Number(it.precio_unitario_centavos) || 0,
+      })),
+    };
+  });
+  return { ok: true, pedidos: rows };
+}
+
+async function retryPedidoOnlineShipment(body: Record<string, unknown>) {
+  const folio = String(body.folio || "").trim();
+  if (!folio) return { ok: false, error: "Falta folio" };
+  const base = String(Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!base || !key) return { ok: false, error: "Falta configuración interna" };
+  const res = await fetch(`${base}/functions/v1/create-shipment`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${key}`,
+      apikey: key,
+    },
+    body: JSON.stringify({ folio }),
+  });
+  const data = await res.json().catch(() => ({}));
+  return {
+    ok: res.ok && data?.ok !== false,
+    status: res.status,
+    shipment: data,
+    error: data?.error || (!res.ok ? `HTTP ${res.status}` : undefined),
+  };
+}
+
+async function confirmPedidoOnline(body: Record<string, unknown>) {
+  const folio = String(body.folio || "").trim();
+  if (!folio) return { ok: false, error: "Falta folio" };
+  const base = String(Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!base || !key) return { ok: false, error: "Falta configuración interna" };
+  const res = await fetch(`${base}/functions/v1/confirm-payment`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${key}`,
+      apikey: key,
+    },
+    body: JSON.stringify({ folio }),
+  });
+  const data = await res.json().catch(() => ({}));
+  return {
+    ok: res.ok && data?.ok !== false,
+    status: res.status,
+    result: data,
+    error: data?.error || (!res.ok ? `HTTP ${res.status}` : undefined),
+  };
+}
+
 /** Lectura pública del cotizador (sin secret admin). */
 async function getCotizadorConfig() {
   const sb = adminClient();
@@ -1432,6 +1558,15 @@ Deno.serve(async (req) => {
     }
     if (action === "importVentasAppend") {
       return json(req, await importVentasAppend(body.ventas || []));
+    }
+    if (action === "getPedidosOnline") {
+      return json(req, await getPedidosOnline(body));
+    }
+    if (action === "retryPedidoOnlineShipment") {
+      return json(req, await retryPedidoOnlineShipment(body));
+    }
+    if (action === "confirmPedidoOnline") {
+      return json(req, await confirmPedidoOnline(body));
     }
 
     return json(req, { ok: false, error: "Acción desconocida" }, 400);

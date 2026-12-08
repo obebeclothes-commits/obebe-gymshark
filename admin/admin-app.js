@@ -9,6 +9,7 @@
             children: [
                 { id: 'dashboard', label: 'Dashboard', live: true },
                 { id: 'registrar_venta', label: 'Registrar venta', live: true },
+                { id: 'pedidos_online', label: 'Pedidos online', live: true },
                 { id: 'entregas', label: 'Entregas', live: true }
             ]
         },
@@ -1303,6 +1304,13 @@
                 break;
             case 'pedidos':
                 ObebeAdminPedidos.mount(elContent);
+                break;
+            case 'pedidos_online':
+                if (typeof ObebeAdminPedidosOnline !== 'undefined' && ObebeAdminPedidosOnline.mount) {
+                    ObebeAdminPedidosOnline.mount(elContent);
+                } else {
+                    elContent.innerHTML = '<p class="admin-msg admin-msg-error">Falta admin-pedidos-online.js</p>';
+                }
                 break;
             case 'clientes':
                 ObebeAdminClientes.mount(elContent, datosCache.clientes || [], {

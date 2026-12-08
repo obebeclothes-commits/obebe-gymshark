@@ -5707,3 +5707,43 @@ body.admin-apartado-modal-open {
 .admin-ap-field-ref input {
     width: 100%;
 }
+
+.admin-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+}
+.admin-h2 {
+    margin: 0 0 0.25rem;
+    font-size: 1.25rem;
+}
+.admin-lead {
+    margin: 0;
+    color: var(--admin-muted);
+    font-size: 0.9rem;
+}
+.admin-input {
+    min-width: 220px;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid var(--admin-border);
+    border-radius: 6px;
+    background: var(--admin-surface);
+    color: inherit;
+    font: inherit;
+}
+.admin-actions-cell {
+    white-space: normal;
+    min-width: 9rem;
+}
+.admin-actions-cell .admin-btn {
+    margin: 0.15rem 0.15rem 0.15rem 0;
+}
+.admin-msg {
+    margin: 0 0 0.75rem;
+}
+.admin-msg-error {
+    color: #b42318;
+}
