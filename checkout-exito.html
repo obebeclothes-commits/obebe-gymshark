@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pago recibido — Obebe</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="styles.css?v=20261207f">
+  <style>
+    .result-page { max-width: 560px; margin: 0 auto; padding: 3rem 20px; text-align: center; }
+    .result-page h1 { margin: 0 0 0.75rem; letter-spacing: 0.06em; }
+    .result-page p { color: #555; margin: 0 0 1rem; }
+    .result-folio { font-weight: 700; color: #1a1a1a; }
+    .result-actions { display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; margin-top: 1.5rem; }
+    .result-actions a { text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main class="result-page">
+    <h1>OBEBE CLOTHES</h1>
+    <p>Gracias. Recibimos tu pago.</p>
+    <p>Folio: <span class="result-folio" id="folio">—</span></p>
+    <p>Te contactaremos / enviaremos la guía cuando el pedido esté listo.</p>
+    <div class="result-actions">
+      <a class="checkout-btn" href="productos.html" style="padding:0.85rem 1.4rem;display:inline-block;color:#fff;">Seguir comprando</a>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var p = new URLSearchParams(location.search);
+      var f = p.get('folio') || '';
+      if (f) document.getElementById('folio').textContent = f;
+      try { localStorage.removeItem('carrito'); } catch (e) {}
+      try {
+        sessionStorage.removeItem('obebe_checkout_rate');
+        sessionStorage.removeItem('obebe_checkout_quote');
+      } catch (e) {}
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pago pendiente — Obebe</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="styles.css?v=20261207f">
+  <style>
+    .result-page { max-width: 560px; margin: 0 auto; padding: 3rem 20px; text-align: center; }
+    .result-page h1 { margin: 0 0 0.75rem; letter-spacing: 0.06em; }
+    .result-page p { color: #555; margin: 0 0 1rem; }
+    .result-folio { font-weight: 700; }
+    .result-actions { margin-top: 1.5rem; }
+    .result-actions a { text-decoration: none; color: #fff; padding: 0.85rem 1.4rem; display: inline-block; }
+  </style>
+</head>
+<body>
+  <main class="result-page">
+    <h1>OBEBE CLOTHES</h1>
+    <p>Tu pago quedó pendiente de confirmación.</p>
+    <p>Folio: <span class="result-folio" id="folio">—</span></p>
+    <p>Cuando Mercado Pago lo apruebe, el pedido se confirmará solo.</p>
+    <div class="result-actions">
+      <a class="checkout-btn" href="productos.html">Volver a la tienda</a>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var f = new URLSearchParams(location.search).get('folio') || '';
+      if (f) document.getElementById('folio').textContent = f;
+    })();
+  </script>
+</body>
+</html>
