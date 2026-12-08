@@ -527,7 +527,8 @@
             if (isNaN(qtyApart) || qtyApart < 0) qtyApart = 0;
             if (qtyApart > stock) qtyApart = stock;
             stock = Math.max(0, stock - qtyApart);
-            if (stock <= 0 && qtyApart > 0) continue;
+            // Stock 0 (vendido o apartado total): no entra al catálogo público.
+            if (stock <= 0) continue;
             var talla = normalizarTalla(celdaInv(f, IX, 'talla'));
             var color = normalizarColor(celdaInv(f, IX, 'color'));
             var tipo = normalizarTipo(celdaInv(f, IX, 'tipo'));

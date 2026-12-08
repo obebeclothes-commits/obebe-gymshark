@@ -328,12 +328,14 @@
         var updates = [];
         state.filas.forEach(function (f) {
             if (!f._dirty || !f.filaSheet) return;
+            var dbId = parseInt(f.inventarioDbId, 10) || 0;
             Object.keys(f._dirty).forEach(function (colIdx) {
                 var c = parseInt(colIdx, 10);
                 updates.push({
-                    row: f.inventarioDbId || f.filaSheet,
+                    row: dbId || f.filaSheet,
                     col: c + 1,
-                    value: f.celdas[c]
+                    value: f.celdas[c],
+                    inventarioDbId: dbId || undefined
                 });
             });
         });

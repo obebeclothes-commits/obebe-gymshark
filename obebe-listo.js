@@ -30,12 +30,19 @@
             dispararScriptsReady();
             return;
         }
-        w.sincronizarStockDesdeSheets().catch(function() {}).finally(dispararScriptsReady);
+        w.sincronizarStockDesdeSheets()
+            .then(function() {
+                if (typeof w.refrescarTiendaTrasSyncStock === 'function') {
+                    w.refrescarTiendaTrasSyncStock();
+                }
+            })
+            .catch(function() {})
+            .finally(dispararScriptsReady);
     }
 
     cargarExtra('obebe-data-config.js', function() {
         cargarExtra('inventario-columnas.js', function() {
-            cargarExtra('stock-sheet.js?v=20261127h', arrancarInventarioYTienda);
+            cargarExtra('stock-sheet.js?v=20261208a', arrancarInventarioYTienda);
         });
     });
     cargarExtra('mercadolibre-web.js', function() {

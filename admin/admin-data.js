@@ -2903,12 +2903,32 @@
                 if (!res || res.ok === false) {
                     throw new Error((res && res.error) || 'Error al registrar venta');
                 }
+                if (moverStock && !(Array.isArray(res.stockAplicados) && res.stockAplicados.length)) {
+                    throw new Error(
+                        'La venta se intentó registrar pero el stock no se modificó en el servidor. Recarga e inténtalo de nuevo.'
+                    );
+                }
                 limpiarPendienteSync();
                 aplicarVentaRetailEnEstado(
                     Array.isArray(res.stockAplicados) && res.stockAplicados.length ? res.stockAplicados : stockUpdates,
                     ventasLocal
                 );
-                return { ok: true, ventas: ventasLocal.length, clientes: calcularPerfilesClientes(estado.ventas) };
+                // Releer inventario desde Supabase para no dejar el admin con caché vieja.
+                return cargarInventarioDesdeSupabase().then(function () {
+                    return {
+                        ok: true,
+                        ventas: ventasLocal.length,
+                        clientes: calcularPerfilesClientes(estado.ventas),
+                        stockAplicados: res.stockAplicados || []
+                    };
+                }).catch(function () {
+                    return {
+                        ok: true,
+                        ventas: ventasLocal.length,
+                        clientes: calcularPerfilesClientes(estado.ventas),
+                        stockAplicados: res.stockAplicados || []
+                    };
+                });
             });
     }
 
@@ -4625,7 +4645,8 @@
         var aplicados = 0;
         (filas || []).forEach(function (f) {
             if (!f || !f.celdas) return;
-            var rowRef = f.inventarioDbId || f.filaSheet;
+            var dbId = parseInt(f.inventarioDbId, 10) || 0;
+            var rowRef = dbId || f.filaSheet;
             if (!rowRef) return;
             var retail = parseNum(f.celdas[colRetail]);
             var actual = parsePrecioOfertaSemanalCelda(f.celdas[colOferta]);
@@ -4635,7 +4656,12 @@
             f.celdas[colOferta] = '';
             f.precioOfertaSemanal = 0;
             f.ofertaSemanal = false;
-            updates.push({ row: rowRef, col: colOferta + 1, value: '' });
+            updates.push({
+                row: rowRef,
+                col: colOferta + 1,
+                value: '',
+                inventarioDbId: dbId || undefined
+            });
             aplicados++;
         });
         return { updates: updates, aplicados: aplicados };
@@ -4674,14 +4700,20 @@
         var aplicados = 0;
         (filas || []).forEach(function (f) {
             if (!f || !f.celdas) return;
-            var rowRef = f.inventarioDbId || f.filaSheet;
+            var dbId = parseInt(f.inventarioDbId, 10) || 0;
+            var rowRef = dbId || f.filaSheet;
             if (!rowRef) return;
             var raw = String(f.celdas[colOferta] == null ? '' : f.celdas[colOferta]).trim();
             if (!raw) return;
             f.celdas[colOferta] = '';
             f.precioOfertaSemanal = 0;
             f.ofertaSemanal = false;
-            updates.push({ row: rowRef, col: colOferta + 1, value: '' });
+            updates.push({
+                row: rowRef,
+                col: colOferta + 1,
+                value: '',
+                inventarioDbId: dbId || undefined
+            });
             aplicados++;
         });
         return { updates: updates, aplicados: aplicados };

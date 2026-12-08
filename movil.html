@@ -2572,7 +2572,7 @@ footer {
                 <div class="cart-total-price" id="cartTotal">Total: $0.00</div>
             </div>
             <button type="button" class="clear-cart-btn" id="clearCartBtn">Vaciar carrito</button>
-            <button type="button" class="checkout-btn" id="checkoutBtn">Comprar Carrito</button>
+            <button type="button" class="checkout-btn" id="checkoutBtn">Ir al checkout</button>
         </div>
     </div>
 
@@ -8697,11 +8697,12 @@ function arrancarIndexPagina() {
             vaciarCarrito();
         });
     }
-    if (checkoutBtn && typeof enviarMensajeWhatsApp === 'function') {
+    if (checkoutBtn) {
         checkoutBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            enviarMensajeWhatsApp();
+            if (typeof irACheckout === 'function') irACheckout();
+            else if (typeof enviarMensajeWhatsApp === 'function') enviarMensajeWhatsApp();
         });
     }
     if (typeof actualizarBadgeCarrito === 'function') {
@@ -9830,6 +9831,16 @@ function sincronizarCarritoConCatalogo() {
     if (cambio) guardarCarrito(actualizado);
 }
 
+function irACheckout() {
+    sincronizarCarritoConCatalogo();
+    var carrito = obtenerCarrito();
+    if (!carrito.length) {
+        mostrarNotificacion('Tu carrito está vacío');
+        return;
+    }
+    window.location.href = 'checkout.html';
+}
+
 // Enviar mensaje a WhatsApp (incluye link de cada producto)
 function enviarMensajeWhatsApp() {
     sincronizarCarritoConCatalogo();
@@ -10271,7 +10282,8 @@ function inicializarCarrito() {
         checkoutBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            enviarMensajeWhatsApp();
+            if (typeof irACheckout === 'function') irACheckout();
+            else if (typeof enviarMensajeWhatsApp === 'function') enviarMensajeWhatsApp();
         });
     }
 
@@ -10535,12 +10547,12 @@ function arrancarProductosPagina() {
             dispararScriptsReady();
             return;
         }
-        w.sincronizarStockDesdeSheets().catch(function() {}).finally(dispararScriptsReady);
+        w.sincronizarStockDesdeSheets().then(function(){ if (typeof w.refrescarTiendaTrasSyncStock === 'function') w.refrescarTiendaTrasSyncStock(); }).catch(function(){}).finally(dispararScriptsReady);
     }
 
     cargarExtra('obebe-data-config.js', function() {
         cargarExtra('inventario-columnas.js', function() {
-            cargarExtra('stock-sheet.js?v=20261127h', arrancarInventarioYTienda);
+            cargarExtra('stock-sheet.js?v=20261208a', arrancarInventarioYTienda);
         });
     });
     cargarExtra('mercadolibre-web.js', function() {

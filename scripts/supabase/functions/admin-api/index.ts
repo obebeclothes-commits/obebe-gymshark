@@ -827,24 +827,58 @@ async function actualizarStock(
 }
 
 async function updateCells(
-  updates: { row: number; col: number; value: string }[],
+  updates: {
+    row?: number;
+    col: number;
+    value: string;
+    inventarioDbId?: number;
+  }[],
   auth?: AuthOk | null,
 ) {
   const sb = adminClient();
   let n = 0;
+  const errores: string[] = [];
   const usuario = auth?.profile.display_name || auth?.email || "";
   for (const u of updates) {
     const rowRef = parseInt(String(u.row), 10);
+    const dbHint = parseInt(String(u.inventarioDbId ?? ""), 10);
     const col = parseInt(String(u.col), 10);
-    if (!rowRef || col < 1 || col > NUM_COLUMNAS) continue;
-    const fila = await inventarioFilaPorRef(rowRef);
-    if (!fila) continue;
-    const dbId = fila.id as number;
+    if (col < 1 || col > NUM_COLUMNAS) continue;
+
+    // Preferir id Postgres explícito; legacy_sheet_row solo como respaldo.
+    let dbId = 0;
+    let celdasRaw: unknown[] = [];
+    if (dbHint > 0) {
+      const { data: byId, error: eId } = await sb
+        .from("inventario_filas")
+        .select("id, celdas")
+        .eq("id", dbHint)
+        .maybeSingle();
+      if (eId) throw eId;
+      if (byId?.id) {
+        dbId = byId.id as number;
+        celdasRaw = (byId.celdas as unknown[]) || [];
+      }
+    }
+    if (!dbId && rowRef > 0) {
+      const fila = await inventarioFilaPorRef(rowRef);
+      if (fila?.id) {
+        dbId = fila.id as number;
+        celdasRaw = (fila.celdas as unknown[]) || [];
+      }
+    }
+    if (!dbId) {
+      errores.push(`Fila no encontrada (row=${rowRef || "?"} id=${dbHint || "?"})`);
+      continue;
+    }
 
     // Columna C (stock): siempre por RPC atómico.
     if (col === COL_STOCK) {
       const abs = parseInt(String(u.value ?? "0"), 10);
-      if (isNaN(abs) || abs < 0) continue;
+      if (isNaN(abs) || abs < 0) {
+        errores.push(`Stock inválido en id=${dbId}`);
+        continue;
+      }
       const r = await rpcAjustarStock({
         inventarioFilaId: dbId,
         stockAbsoluto: abs,
@@ -854,18 +888,23 @@ async function updateCells(
         userId: auth?.userId || null,
       });
       if (r.ok) n++;
+      else errores.push(String(r.error || `No se pudo ajustar stock id=${dbId}`));
       continue;
     }
 
-    const celdas = padCeldas((fila.celdas as unknown[]) || []);
+    const celdas = padCeldas(celdasRaw);
     celdas[col - 1] = u.value == null ? "" : String(u.value);
     const { error } = await sb
       .from("inventario_filas")
       .update({ celdas, updated_at: new Date().toISOString() })
       .eq("id", dbId);
     if (!error) n++;
+    else errores.push(error.message || `Error al guardar id=${dbId}`);
   }
-  return { ok: true, updated: n };
+  if (!n && errores.length) {
+    return { ok: false, error: errores.slice(0, 3).join("; "), updated: 0 };
+  }
+  return { ok: true, updated: n, warnings: errores.length ? errores.slice(0, 5) : undefined };
 }
 
 async function appendRow(celdasIn: unknown[]) {

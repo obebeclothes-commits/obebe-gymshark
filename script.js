@@ -1368,7 +1368,7 @@ function restaurarBotonMenuSandwichEnHeader() {
     if (!btn || btn.dataset.obebeEnBody !== '1' || !slot || !slot.parent) return;
     if (slot.next && slot.next.parentNode === slot.parent) {
         slot.parent.insertBefore(btn, slot.next);
-    } else {
+            } else {
         slot.parent.appendChild(btn);
     }
     btn.dataset.obebeEnBody = '0';
@@ -1412,9 +1412,9 @@ function abrirMenuMovilGlobal() {
     if (usaMenuMovilConOverlay()) {
         asegurarMenuMovilHomeListo();
     }
-    mobileMenuBtn.classList.add('active');
-    mobileNav.classList.add('active');
-    document.body.classList.add('mobile-menu-open');
+                mobileMenuBtn.classList.add('active');
+                mobileNav.classList.add('active');
+                document.body.classList.add('mobile-menu-open');
     if (usaMenuMovilConOverlay()) {
         anclarBotonMenuSandwichEnBody();
     }
@@ -2622,11 +2622,12 @@ function arrancarIndexPagina() {
                 vaciarCarrito();
             });
         }
-        if (checkoutBtn && typeof enviarMensajeWhatsApp === 'function') {
+        if (checkoutBtn) {
             checkoutBtn.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                enviarMensajeWhatsApp();
+                if (typeof irACheckout === 'function') irACheckout();
+                else if (typeof enviarMensajeWhatsApp === 'function') enviarMensajeWhatsApp();
             });
         }
         if (typeof actualizarBadgeCarrito === 'function') {

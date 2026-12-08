@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Checkout — Obebe Clothes</title>
+    <meta name="robots" content="noindex">
+    <link rel="stylesheet" href="styles.css?v=20261205e">
+    <style>
+        .checkout-page {
+            max-width: 920px;
+            margin: 0 auto;
+            padding: 1.5rem 20px 3rem;
+        }
+        .checkout-page .checkout-brand {
+            font-size: 1.35rem;
+            letter-spacing: 0.06em;
+            margin: 0 0 0.25rem;
+            color: var(--primary-color);
+            font-weight: 700;
+        }
+        .checkout-lead {
+            color: #666;
+            margin: 0 0 1.75rem;
+            font-size: 0.95rem;
+        }
+        header {
+            box-shadow: none !important;
+            border-bottom: none !important;
+        }
+        header .logo a,
+        header .logo a:link,
+        header .logo a:visited,
+        header .logo a:hover,
+        header .logo a:active,
+        header .logo a h1,
+        header .logo-link,
+        header .logo-link h1 {
+            text-decoration: none !important;
+            border-bottom: 0 !important;
+            box-shadow: none !important;
+            color: #1a1a1a !important;
+        }
+        .checkout-line-img {
+            width: 64px;
+            height: 64px;
+            object-fit: cover;
+            border-radius: 4px;
+            background: #eee;
+            flex-shrink: 0;
+        }
+        .checkout-line-img-fallback {
+            width: 64px;
+            height: 64px;
+            border-radius: 4px;
+            background: linear-gradient(135deg, #1a1a1a 0%, #444 100%);
+            flex-shrink: 0;
+        }
+        .checkout-form select {
+            padding: 0.65rem 0.75rem;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            font-size: 1rem;
+            font-family: inherit;
+            background: #fff;
+        }
+        .checkout-grid {
+            display: grid;
+            gap: 1.75rem;
+        }
+        @media (min-width: 800px) {
+            .checkout-grid {
+                grid-template-columns: 1.1fr 0.9fr;
+                align-items: start;
+            }
+        }
+        .checkout-panel h2 {
+            font-size: 1.05rem;
+            margin: 0 0 1rem;
+            color: var(--primary-color);
+        }
+        .checkout-line {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.85rem;
+            padding: 0.75rem 0;
+            border-bottom: 1px solid var(--border-color);
+        }
+        .checkout-line-body {
+            flex: 1;
+            min-width: 0;
+        }
+        .checkout-line-name {
+            font-size: 0.95rem;
+            margin: 0 0 0.2rem;
+            font-weight: 600;
+        }
+        .checkout-line-meta {
+            margin: 0;
+            font-size: 0.8rem;
+            color: #777;
+        }
+        .checkout-line-price {
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .checkout-totals {
+            margin-top: 1rem;
+            display: grid;
+            gap: 0.4rem;
+            font-size: 0.95rem;
+        }
+        .checkout-totals-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+        .checkout-totals-row.is-grand {
+            font-size: 1.1rem;
+            font-weight: 700;
+            margin-top: 0.35rem;
+            padding-top: 0.5rem;
+            border-top: 1px solid var(--border-color);
+        }
+        .checkout-peso {
+            margin: 0.75rem 0 0;
+            font-size: 0.8rem;
+            color: #777;
+        }
+        .checkout-form {
+            display: grid;
+            gap: 0.75rem;
+        }
+        .checkout-form label {
+            display: grid;
+            gap: 0.3rem;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #444;
+        }
+        .checkout-form input {
+            padding: 0.65rem 0.75rem;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            font-size: 1rem;
+            font-family: inherit;
+        }
+        .checkout-form-row {
+            display: grid;
+            gap: 0.75rem;
+        }
+        @media (min-width: 520px) {
+            .checkout-form-row {
+                grid-template-columns: 1fr 1fr;
+            }
+        }
+        .checkout-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            margin-top: 0.5rem;
+        }
+        .checkout-actions .checkout-btn {
+            flex: 1;
+            min-width: 140px;
+            border: none;
+            cursor: pointer;
+        }
+        .checkout-actions .checkout-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .checkout-btn-secondary {
+            background: transparent;
+            color: var(--primary-color);
+            border: 1px solid var(--primary-color);
+            padding: 0.85rem 1.2rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-align: center;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+        }
+        .checkout-btn-secondary:hover {
+            background: #000;
+            color: #fff;
+            border-color: #000;
+            text-decoration: none;
+        }
+        .checkout-status {
+            min-height: 1.25rem;
+            margin: 0.75rem 0 0;
+            font-size: 0.9rem;
+        }
+        .checkout-status.is-error { color: #c0392b; }
+        .checkout-status.is-info { color: #555; }
+        .checkout-rates {
+            display: grid;
+            gap: 0.5rem;
+            margin-top: 1rem;
+        }
+        .checkout-rate {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.85rem 0.9rem;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            cursor: pointer;
+            background: #fff;
+        }
+        .checkout-rate:has(input:checked) {
+            border-color: var(--primary-color);
+            background: #fafafa;
+        }
+        .checkout-rate-main {
+            flex: 1;
+            display: grid;
+            gap: 0.15rem;
+            min-width: 0;
+        }
+        .checkout-rate-provider {
+            font-weight: 700;
+            font-size: 0.95rem;
+        }
+        .checkout-rate-service {
+            font-size: 0.8rem;
+            color: #666;
+        }
+        .checkout-rate-price {
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .checkout-rates-empty {
+            color: #666;
+            font-size: 0.9rem;
+        }
+        .checkout-empty {
+            text-align: center;
+            padding: 3rem 1rem;
+        }
+        .checkout-empty a {
+            color: var(--secondary-color);
+            font-weight: 600;
+            text-decoration: underline;
+        }
+        .checkout-note {
+            margin-top: 1.25rem;
+            font-size: 0.8rem;
+            color: #888;
+        }
+    </style>
+</head>
+<body>
+    <div class="promo-bar">
+        <div class="promo-container">
+            <div class="promo-messages">
+                <div class="promo-message active">Envíos a todo México</div>
+            </div>
+        </div>
+    </div>
+    <header>
+        <div class="container">
+            <div class="logo">
+                <a class="logo-link" href="index.html"><h1>OBEBE</h1></a>
+            </div>
+            <a href="productos.html" class="checkout-btn-secondary" style="padding:0.45rem 0.9rem;font-size:0.85rem;">Seguir comprando</a>
+        </div>
+    </header>
+
+    <main class="checkout-page">
+        <p class="checkout-brand">OBEBE CLOTHES</p>
+        <p class="checkout-lead">Revisa tu pedido, indica el destino y cotiza el envío.</p>
+
+        <div id="checkoutEmpty" class="checkout-empty" hidden>
+            <p>Tu carrito está vacío o los productos aún no tienen inventario vinculado.</p>
+            <p><a href="productos.html" id="checkoutBackShop">Volver a la tienda</a></p>
+        </div>
+
+        <div id="checkoutMain" class="checkout-grid" hidden>
+            <section class="checkout-panel">
+                <h2>Tu pedido</h2>
+                <div id="checkoutItems"></div>
+                <p class="checkout-peso" id="checkoutPesoHint"></p>
+                <div class="checkout-totals">
+                    <div class="checkout-totals-row"><span>Subtotal</span><span id="checkoutSubtotal">$0.00</span></div>
+                    <div class="checkout-totals-row"><span>Envío</span><span id="checkoutShipping">—</span></div>
+                    <div class="checkout-totals-row is-grand"><span>Total</span><span id="checkoutGrand">$0.00</span></div>
+                </div>
+            </section>
+
+            <section class="checkout-panel">
+                <h2>Destino</h2>
+                <form id="checkoutDestinoForm" class="checkout-form" novalidate>
+                    <label>Nombre completo
+                        <input id="destNombre" name="nombre" type="text" autocomplete="name" required>
+                    </label>
+                    <div class="checkout-form-row">
+                        <label>Teléfono
+                            <input id="destTelefono" name="telefono" type="tel" autocomplete="tel" inputmode="tel">
+                        </label>
+                        <label>Correo
+                            <input id="destEmail" name="email" type="email" autocomplete="email">
+                        </label>
+                    </div>
+                    <div class="checkout-form-row">
+                        <label>Calle
+                            <input id="destCalle" name="calle" type="text" autocomplete="address-line1">
+                        </label>
+                        <label>Número
+                            <input id="destNumero" name="numero" type="text" autocomplete="address-line2">
+                        </label>
+                    </div>
+                    <div class="checkout-form-row">
+                        <label>Código postal
+                            <input id="destCp" name="cp" type="text" inputmode="numeric" maxlength="5" pattern="\d{5}" required placeholder="76120">
+                        </label>
+                        <label>Colonia
+                            <input id="destColonia" name="colonia" type="text" required>
+                        </label>
+                    </div>
+                    <div class="checkout-form-row">
+                        <label>Municipio / ciudad
+                            <input id="destMunicipio" name="municipio" type="text" required>
+                        </label>
+                        <label>Estado
+                            <select id="destEstado" name="estado" required>
+                                <option value="">Selecciona un estado</option>
+                                <option value="Aguascalientes">Aguascalientes</option>
+                                <option value="Baja California">Baja California</option>
+                                <option value="Baja California Sur">Baja California Sur</option>
+                                <option value="Campeche">Campeche</option>
+                                <option value="Chiapas">Chiapas</option>
+                                <option value="Chihuahua">Chihuahua</option>
+                                <option value="Ciudad de México">Ciudad de México</option>
+                                <option value="Coahuila">Coahuila</option>
+                                <option value="Colima">Colima</option>
+                                <option value="Durango">Durango</option>
+                                <option value="Estado de México">Estado de México</option>
+                                <option value="Guanajuato">Guanajuato</option>
+                                <option value="Guerrero">Guerrero</option>
+                                <option value="Hidalgo">Hidalgo</option>
+                                <option value="Jalisco">Jalisco</option>
+                                <option value="Michoacán">Michoacán</option>
+                                <option value="Morelos">Morelos</option>
+                                <option value="Nayarit">Nayarit</option>
+                                <option value="Nuevo León">Nuevo León</option>
+                                <option value="Oaxaca">Oaxaca</option>
+                                <option value="Puebla">Puebla</option>
+                                <option value="Querétaro">Querétaro</option>
+                                <option value="Quintana Roo">Quintana Roo</option>
+                                <option value="San Luis Potosí">San Luis Potosí</option>
+                                <option value="Sinaloa">Sinaloa</option>
+                                <option value="Sonora">Sonora</option>
+                                <option value="Tabasco">Tabasco</option>
+                                <option value="Tamaulipas">Tamaulipas</option>
+                                <option value="Tlaxcala">Tlaxcala</option>
+                                <option value="Veracruz">Veracruz</option>
+                                <option value="Yucatán">Yucatán</option>
+                                <option value="Zacatecas">Zacatecas</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="checkout-actions">
+                        <button type="submit" class="checkout-btn" id="checkoutQuoteBtn">Cotizar envío</button>
+                        <button type="button" class="checkout-btn" id="checkoutContinueBtn" disabled>Continuar al pago</button>
+                    </div>
+                </form>
+                <p class="checkout-status" id="checkoutStatus" aria-live="polite"></p>
+                <div id="checkoutRates" class="checkout-rates" aria-live="polite"></div>
+                <p class="checkout-note">Al continuar se reserva el inventario unos minutos y te llevamos a Mercado Pago para pagar.</p>
+            </section>
+        </div>
+    </main>
+
+    <script src="obebe-data-config.js?v=20261207g"></script>
+    <script src="obebe-checkout-shipping-config.js?v=20261207g"></script>
+    <script src="obebe-checkout.js?v=20261208b"></script>
+</body>
+</html>

@@ -1815,6 +1815,23 @@ function itemsCarritoParaCheckout() {
 
 window.itemsCarritoParaCheckout = itemsCarritoParaCheckout;
 
+/** Ir a checkout.html (Etapa E: cotización Skydropx). */
+function irACheckout() {
+    sincronizarCarritoConCatalogo();
+    var carrito = obtenerCarrito();
+    if (!carrito.length) {
+        mostrarNotificacion('Tu carrito está vacío');
+        return;
+    }
+    var items = itemsCarritoParaCheckout();
+    if (!items.length) {
+        mostrarNotificacion('Vuelve a agregar los productos al carrito para poder cotizar envío');
+        return;
+    }
+    window.location.href = 'checkout.html';
+}
+window.irACheckout = irACheckout;
+
 // Enviar mensaje a WhatsApp (incluye link de cada producto)
 function enviarMensajeWhatsApp() {
     sincronizarCarritoConCatalogo();
@@ -2319,7 +2336,8 @@ function inicializarCarrito() {
         checkoutBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            enviarMensajeWhatsApp();
+            if (typeof irACheckout === 'function') irACheckout();
+            else enviarMensajeWhatsApp();
         });
     }
 
