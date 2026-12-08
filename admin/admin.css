@@ -5747,3 +5747,53 @@ body.admin-apartado-modal-open {
 .admin-msg-error {
     color: #b42318;
 }
+
+.admin-po-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    align-items: center;
+    margin-bottom: 0.65rem;
+}
+.admin-po-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.85rem;
+    color: var(--admin-muted);
+}
+.admin-po-date input {
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--admin-border);
+    border-radius: 6px;
+    background: var(--admin-surface);
+    color: inherit;
+    font: inherit;
+}
+.admin-po-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 0.75rem;
+}
+.admin-po-chip {
+    border: 1px solid var(--admin-border);
+    background: var(--admin-surface);
+    color: inherit;
+    border-radius: 999px;
+    padding: 0.3rem 0.75rem;
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+.admin-po-chip.is-active {
+    border-color: #1a1a1a;
+    background: #1a1a1a;
+    color: #fff;
+}
+.admin-po-btn-label {
+    font-weight: 700 !important;
+    background: #1a1a1a !important;
+    color: #fff !important;
+    border-color: #1a1a1a !important;
+}
