@@ -19,7 +19,7 @@
 <body>
   <main class="result-page">
     <h1>OBEBE CLOTHES</h1>
-    <p>Gracias. Recibimos tu pago.</p>
+    <p id="pagoMsg">Gracias. Estamos confirmando tu pago.</p>
     <p>Folio: <span class="result-folio" id="folio">—</span></p>
     <p class="result-status" id="confirmStatus">Confirmando con Mercado Pago…</p>
     <p>Te contactaremos / enviaremos la guía cuando el pedido esté listo.</p>
@@ -35,23 +35,31 @@
       try {
         if (!f) f = sessionStorage.getItem('obebe_checkout_folio') || '';
       } catch (e) {}
+      var token = '';
+      try { token = sessionStorage.getItem('obebe_checkout_token') || ''; } catch (e) {}
       if (f) document.getElementById('folio').textContent = f;
-      try { localStorage.removeItem('carrito'); } catch (e) {}
       try {
         sessionStorage.removeItem('obebe_checkout_rate');
         sessionStorage.removeItem('obebe_checkout_quote');
+        sessionStorage.removeItem('obebe_checkout_destino');
+        localStorage.removeItem('obebe_checkout_destino');
       } catch (e) {}
 
       var statusEl = document.getElementById('confirmStatus');
-      if (!f) {
-        if (statusEl) statusEl.textContent = '';
+      var pagoMsg = document.getElementById('pagoMsg');
+      function pagoConfirmado() {
+        if (pagoMsg) pagoMsg.textContent = 'Gracias. Recibimos tu pago.';
+        try { localStorage.removeItem('carrito'); } catch (e) {}
+      }
+      if (!f || !token) {
+        if (statusEl) statusEl.textContent = 'Si Mercado Pago aceptó el pago, el pedido se confirma solo.';
         return;
       }
       var cfg = window.OBEBE_DATA_CONFIG || {};
       var url = cfg.confirmPaymentUrl;
       var anon = cfg.supabaseAnonKey;
       if (!url || !anon) {
-        if (statusEl) statusEl.textContent = 'Pago registrado. Prepararemos tu envío.';
+        if (statusEl) statusEl.textContent = 'Si Mercado Pago aceptó el pago, el pedido se confirma solo.';
         return;
       }
       fetch(url, {
@@ -61,21 +69,20 @@
           apikey: anon,
           Authorization: 'Bearer ' + anon
         },
-        body: JSON.stringify({ folio: f })
+        body: JSON.stringify({ folio: f, token: token })
       })
-        .then(function (res) { return res.json().catch(function () { return {}; }); })
-        .then(function (data) {
-          if (!statusEl) return;
-          if (data && data.ok) {
-            statusEl.textContent = data.already
-              ? 'Pedido confirmado.'
-              : 'Pago confirmado. Generando guía de envío…';
-          } else {
-            statusEl.textContent = 'Pago recibido. Si la guía tarda, la generamos en breve.';
+        .then(function (res) { return res.json().catch(function () { return {}; }).then(function (data) { return { res: res, data: data }; }); })
+        .then(function (out) {
+          var data = out.data || {};
+          if (data.ok && (data.estado === 'pagado' || data.estado === 'enviado' || data.estado === 'entregado')) {
+            pagoConfirmado();
+            if (statusEl) statusEl.textContent = 'Pago confirmado. Prepararemos tu envío.';
+            return;
           }
+          if (statusEl) statusEl.textContent = 'Si Mercado Pago aceptó el pago, el pedido se confirma solo.';
         })
         .catch(function () {
-          if (statusEl) statusEl.textContent = 'Pago recibido. Confirmaremos el envío en breve.';
+          if (statusEl) statusEl.textContent = 'Si Mercado Pago aceptó el pago, el pedido se confirma solo.';
         });
     })();
   </script>

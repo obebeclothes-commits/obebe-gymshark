@@ -397,6 +397,14 @@
             setStatus('El teléfono es obligatorio (10 dígitos).', true);
             return;
         }
+        if (!destino.calle) {
+            setStatus('Escribe la calle.', true);
+            return;
+        }
+        if (!destino.numero) {
+            setStatus('Escribe el número exterior.', true);
+            return;
+        }
         if (!rate || !rate.id || !rate.quotationId) {
             setStatus('Cotiza y elige una tarifa de envío antes de pagar.', true);
             return;
@@ -414,46 +422,80 @@
             btn.disabled = true;
             btn.textContent = 'Creando pedido…';
         }
-        setStatus('Reservando inventario y abriendo Mercado Pago…');
+        setStatus('Calculando el total…');
 
-        try {
-            var res = await fetch(url, {
+        var payload = {
+            returnBase: window.location.origin,
+            destino: destino,
+            items: items.map(function (it) {
+                return {
+                    inventarioFilaId: it.inventarioFilaId,
+                    cantidad: it.cantidad
+                };
+            }),
+            envio: {
+                quotationId: rate.quotationId,
+                rateId: rate.id,
+                provider: rate.provider,
+                service: rate.service
+            }
+        };
+
+        function postPedido(body) {
+            return fetch(url, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     apikey: anon,
                     Authorization: 'Bearer ' + anon
                 },
-                body: JSON.stringify({
-                    returnBase: window.location.origin,
-                    destino: destino,
-                    items: items.map(function (it) {
-                        return {
-                            inventarioFilaId: it.inventarioFilaId,
-                            cantidad: it.cantidad
-                        };
-                    }),
-                    envio: {
-                        quotationId: rate.quotationId,
-                        rateId: rate.id,
-                        total: rate.total,
-                        provider: rate.provider,
-                        service: rate.service,
-                        pesoKg: rate.pesoKg ? Number(rate.pesoKg) : null
-                    }
-                })
+                body: JSON.stringify(body)
+            }).then(function (res) {
+                return res.json().catch(function () { return {}; }).then(function (data) {
+                    return { res: res, data: data };
+                });
             });
-            var data = await res.json().catch(function () { return {}; });
-            if (!res.ok || !data.ok || !data.checkoutUrl) {
-                setStatus(data.error || ('No se pudo crear el pedido (' + res.status + ')'), true);
+        }
+
+        function pintarTotalesServidor(data) {
+            var subTxt = '$' + formatearPrecio(data.subtotal);
+            var envioTxt = '$' + formatearPrecio(data.envio);
+            var totalTxt = '$' + formatearPrecio(data.total);
+            if (el('checkoutSubtotal')) el('checkoutSubtotal').textContent = subTxt;
+            if (el('checkoutShipping')) el('checkoutShipping').textContent = envioTxt;
+            if (el('checkoutGrand')) el('checkoutGrand').textContent = totalTxt;
+            if (el('checkoutMobileSubtotal')) el('checkoutMobileSubtotal').textContent = subTxt;
+            if (el('checkoutMobileShipping')) el('checkoutMobileShipping').textContent = envioTxt;
+            if (el('checkoutMobileGrand')) el('checkoutMobileGrand').textContent = totalTxt;
+            if (el('checkoutMobileSummaryTotal')) el('checkoutMobileSummaryTotal').textContent = totalTxt;
+        }
+
+        try {
+            var previo = await postPedido(Object.assign({ preview: true }, payload));
+            if (!previo.res.ok || !previo.data.ok) {
+                setStatus(previo.data.error || 'No se pudo calcular el total.', true);
                 if (btn) {
                     btn.disabled = false;
                     btn.textContent = 'Continuar al pago';
                 }
                 return;
             }
+            pintarTotalesServidor(previo.data);
+            setStatus('Reservando inventario y abriendo Mercado Pago…');
+            var creado = await postPedido(payload);
+            var data = creado.data;
+            if (!creado.res.ok || !data.ok || !data.checkoutUrl) {
+                setStatus(data.error || 'No se pudo crear el pedido.', true);
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = 'Continuar al pago';
+                }
+                return;
+            }
+            pintarTotalesServidor(data);
             try {
                 sessionStorage.setItem('obebe_checkout_folio', data.folio || '');
+                sessionStorage.setItem('obebe_checkout_token', data.accesoToken || '');
             } catch (e) { /* ignore */ }
             setStatus('Redirigiendo a Mercado Pago…');
             window.location.href = data.checkoutUrl;

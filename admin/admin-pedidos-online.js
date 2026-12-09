@@ -9,14 +9,26 @@
         filtro: '',
         estado: 'todos',
         desde: '',
-        hasta: ''
+        hasta: '',
+        editando: false,
+        seleccion: {},
+        borrando: false,
+        root: null
     };
 
     function esc(s) {
         return String(s == null ? '' : s)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
-            .replace(/"/g, '&quot;');
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function urlSegura(u) {
+        var s = String(u || '').trim();
+        if (!/^https:\/\//i.test(s)) return '';
+        return s;
     }
 
     function money(centavos) {
@@ -58,19 +70,25 @@
         return global.ObebeAdminBackend;
     }
 
+    function dialog() {
+        return global.ObebeAdminDialog;
+    }
+
     function setMsg(msg, isErr) {
         state.msg = isErr ? '' : (msg || '');
         state.err = isErr ? (msg || '') : '';
     }
 
-    function cargar() {
+    function cargar(mantenerMensaje) {
         state.loading = true;
-        setMsg('');
+        if (!mantenerMensaje) setMsg('');
         render();
         return backend().callAdminApi('getPedidosOnline', { limit: 120 }).then(function (res) {
             state.pedidos = (res && res.pedidos) || [];
             state.loading = false;
-            setMsg(state.pedidos.length ? '' : 'No hay pedidos online aún.');
+            if (!mantenerMensaje) {
+                setMsg(state.pedidos.length ? '' : 'No hay pedidos online aún.');
+            }
             render();
         }).catch(function (err) {
             state.loading = false;
@@ -89,13 +107,19 @@
             if (state.desde && dia && dia < state.desde) return false;
             if (state.hasta && dia && dia > state.hasta) return false;
             if (!q) return true;
+            var refs = ((p.items || []).map(function (it) { return it.ref || ''; }).join(' '));
             var blob = [
                 p.folio, p.estado, p.mpStatus, p.clienteNombre, p.clienteEmail,
-                p.clienteTelefono, p.destino,
+                p.clienteTelefono, p.destino, refs,
                 p.envio && p.envio.numeroGuia
             ].join(' ').toLowerCase();
             return blob.indexOf(q) >= 0;
         });
+    }
+
+    function sePuedeBorrar(p) {
+        var e = String((p && p.estado) || '');
+        return e !== 'pagado' && e !== 'enviado' && e !== 'entregado';
     }
 
     function chip(id, label) {
@@ -104,48 +128,102 @@
             esc(label) + '</button>';
     }
 
+    function td(label, html, extraClass) {
+        return '<td data-label="' + esc(label) + '"' +
+            (extraClass ? ' class="' + esc(extraClass) + '"' : '') +
+            '><div class="admin-po-value">' + html + '</div></td>';
+    }
+
+    function accionesHtml(p) {
+        var env = p.envio || {};
+        var acciones = [];
+        var etiqueta = urlSegura(env.etiquetaUrl);
+        if (etiqueta) {
+            acciones.push(
+                '<a class="admin-btn admin-btn-sm admin-po-btn-label" href="' + esc(etiqueta) +
+                '" target="_blank" rel="noopener">Imprimir etiqueta</a>'
+            );
+        }
+        if (env.numeroGuia) {
+            var track = urlSegura(env.rastreoUrl) || ('https://www.skydropx.com/tracking/' + encodeURIComponent(env.numeroGuia));
+            acciones.push(
+                '<a class="admin-btn admin-btn-ghost admin-btn-sm admin-po-track" href="' + esc(track) +
+                '" target="_blank" rel="noopener" title="Rastrear ' + esc(env.numeroGuia) + '">' +
+                '<span class="admin-po-track-prefix">Rastrear</span> ' +
+                '<span class="admin-po-track-guia">' + esc(env.numeroGuia) + '</span></a>'
+            );
+        }
+        if (p.estado === 'pendiente_pago') {
+            acciones.push(
+                '<button type="button" class="admin-btn admin-btn-success admin-btn-sm" data-confirm="' +
+                esc(p.folio) +
+                '" title="Consulta Mercado Pago por si el pago ya entró y el webhook falló">Confirmar pago</button>'
+            );
+        }
+        if (p.estado === 'pagado' || p.estado === 'enviado' || env.numeroGuia) {
+            acciones.push(
+                '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-ship="' +
+                esc(p.folio) + '" title="' +
+                (env.etiquetaUrl
+                    ? 'Vuelve a pedir la etiqueta PDF a Skydropx'
+                    : 'Genera o actualiza la guía en Skydropx') +
+                '">' + (env.etiquetaUrl ? 'Refrescar etiqueta' : 'Actualizar guía') + '</button>'
+            );
+        }
+        if (!acciones.length) {
+            return '<span class="admin-muted-text">—</span>';
+        }
+        return '<div class="admin-po-actions">' + acciones.join('') + '</div>';
+    }
+
     function filaHtml(p) {
         var env = p.envio || {};
         var items = (p.items || []).map(function (it) {
             return esc(it.nombre) + (it.talla ? ' (' + esc(it.talla) + ')' : '') + ' ×' + it.cantidad;
         }).join('<br>');
-        var acciones = [];
-        if (env.etiquetaUrl) {
-            acciones.push(
-                '<a class="admin-btn admin-btn-sm admin-po-btn-label" href="' + esc(env.etiquetaUrl) +
-                '" target="_blank" rel="noopener">Imprimir etiqueta</a>'
+        var refs = (p.items || []).map(function (it) {
+            return esc(it.ref || '—');
+        }).join('<br>');
+        var folio = String(p.folio || '');
+        var elegido = !!(state.editando && state.seleccion[folio]);
+        var check = '';
+        if (state.editando) {
+            var puede = sePuedeBorrar(p);
+            var titulo = puede
+                ? 'Seleccionar para borrar'
+                : 'Los pedidos pagados, enviados o entregados no se pueden borrar';
+            check = td(
+                'Elegir',
+                '<input type="checkbox" data-select="' + esc(folio) + '"' +
+                (elegido ? ' checked' : '') +
+                (puede ? '' : ' disabled') +
+                ' aria-label="' + esc(titulo) + '" title="' + esc(titulo) + '">',
+                'admin-po-select-cell'
             );
         }
-        if (env.numeroGuia) {
-            var track = env.rastreoUrl || ('https://www.skydropx.com/tracking/' + encodeURIComponent(env.numeroGuia));
-            acciones.push(
-                '<a class="admin-btn admin-btn-ghost admin-btn-sm" href="' + esc(track) +
-                '" target="_blank" rel="noopener">Rastrear ' + esc(env.numeroGuia) + '</a>'
-            );
-        }
-        if (p.estado === 'pendiente_pago') {
-            acciones.push('<button type="button" class="admin-btn admin-btn-sm" data-confirm="' + esc(p.folio) + '">Confirmar pago</button>');
-        }
-        if (p.estado === 'pagado' || p.estado === 'enviado' || env.numeroGuia) {
-            acciones.push(
-                '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-ship="' +
-                esc(p.folio) + '">' + (env.etiquetaUrl ? 'Refrescar etiqueta' : 'Actualizar guía') + '</button>'
-            );
-        }
-        return '<tr>' +
-            '<td><strong>' + esc(p.folio) + '</strong><div class="admin-muted-text">' + fmtFecha(p.createdAt) + '</div></td>' +
-            '<td>' + esc(p.clienteNombre || '—') +
-            '<div class="admin-muted-text">' + esc(p.clienteEmail || '') + '</div>' +
-            '<div class="admin-muted-text">' + esc(p.destino || '') + '</div></td>' +
-            '<td>' + (items || '—') + '</td>' +
-            '<td>' + money(p.totalCentavos) + '</td>' +
-            '<td>' + tagEstado(p.estado) +
-            '<div class="admin-muted-text">MP: ' + esc(p.mpStatus || '—') + '</div></td>' +
-            '<td>' + tagEstado(env.estado || 'sin envío') +
-            '<div class="admin-muted-text">' + esc(env.numeroGuia || 'Sin guía') + '</div>' +
-            (env.errorMensaje ? '<div class="admin-muted-text" title="' + esc(String(env.errorMensaje).slice(0, 300)) + '">Error envío</div>' : '') +
-            '</td>' +
-            '<td class="admin-actions-cell">' + (acciones.join(' ') || '—') + '</td>' +
+        return '<tr' + (elegido ? ' class="admin-po-row-selected"' : '') + '>' +
+            check +
+            td(
+                'Folio',
+                '<div class="admin-po-folio"><strong>' + esc(p.folio) + '</strong></div>' +
+                '<div class="admin-muted-text">' + fmtFecha(p.createdAt) + '</div>',
+                'admin-po-folio-cell'
+            ) +
+            td('Cliente', esc(p.clienteNombre || '—') +
+                '<div class="admin-muted-text">' + esc(p.clienteEmail || '') + '</div>' +
+                '<div class="admin-muted-text">' + esc(p.destino || '') + '</div>',
+                'admin-po-cliente-cell') +
+            td('Artículos', items || '—', 'admin-po-items-cell') +
+            td('#REF', '<span class="admin-po-refs">' + (refs || '—') + '</span>', 'admin-po-ref-cell') +
+            td('Total', money(p.totalCentavos), 'admin-po-total-cell') +
+            td('Pedido', tagEstado(p.estado) +
+                '<div class="admin-muted-text">MP: ' + esc(p.mpStatus || '—') + '</div>') +
+            td('Envío', tagEstado(env.estado || 'sin envío') +
+                '<div class="admin-muted-text">' + esc(env.numeroGuia || 'Sin guía') + '</div>' +
+                (env.errorMensaje
+                    ? '<div class="admin-muted-text" title="' + esc(String(env.errorMensaje).slice(0, 300)) + '">Error envío</div>'
+                    : '')) +
+            td('Acciones', accionesHtml(p), 'admin-actions-cell') +
             '</tr>';
     }
 
@@ -192,40 +270,69 @@
         }
     }
 
+    function confirmDialog(opts) {
+        var dlg = dialog();
+        if (dlg && typeof dlg.confirm === 'function') {
+            return dlg.confirm(opts);
+        }
+        return Promise.resolve(window.confirm((opts && opts.message) || '¿Confirmar?'));
+    }
+
+    function alertDialog(opts) {
+        var dlg = dialog();
+        if (dlg && typeof dlg.alert === 'function') {
+            return dlg.alert(opts);
+        }
+        window.alert((opts && opts.message) || '');
+        return Promise.resolve();
+    }
+
     function render() {
         var root = state.root;
         if (!root) return;
         var rows = pedidosFiltrados();
         root.innerHTML =
-            '<div class="admin-panel-head">' +
-            '<div><h2 class="admin-h2">Pedidos online</h2>' +
-            '<p class="admin-lead">Tienda obebe.store · Mercado Pago + Skydropx</p></div>' +
-            '<div class="admin-toolbar">' +
-            '<button type="button" class="admin-btn" id="poRefresh"' + (state.loading ? ' disabled' : '') + '>' +
-            (state.loading ? 'Cargando…' : 'Actualizar') + '</button>' +
-            '</div></div>' +
             '<div class="admin-po-filters">' +
-            '<input type="search" id="poFiltro" class="admin-input" placeholder="Buscar folio, cliente, guía…" value="' + esc(state.filtro) + '">' +
+            '<input type="search" id="poFiltro" class="admin-input admin-po-search" placeholder="Buscar folio, cliente, guía, ref…" value="' +
+            esc(state.filtro) + '">' +
+            '<div class="admin-po-dates">' +
             '<label class="admin-po-date">Desde <input type="date" id="poDesde" value="' + esc(state.desde) + '"></label>' +
             '<label class="admin-po-date">Hasta <input type="date" id="poHasta" value="' + esc(state.hasta) + '"></label>' +
-            '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="poClearDates">Quitar fechas</button>' +
             '</div>' +
+            '<div class="admin-po-filter-actions">' +
+            '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="poClearDates">Quitar fechas</button>' +
+            '<button type="button" class="admin-btn admin-btn-sm" id="poRefresh"' +
+            (state.loading ? ' disabled' : '') + '>' +
+            (state.loading ? 'Cargando…' : 'Actualizar') + '</button>' +
+            '</div></div>' +
             '<div class="admin-po-chips">' +
             chip('todos', 'Todos') +
             chip('pendiente_pago', 'Pendiente pago') +
             chip('pagado', 'Pagado') +
             chip('enviado', 'Enviado') +
             chip('cancelado', 'Cancelado') +
-            '</div>' +
+            '<span class="admin-po-edit-tools">' +
+            '<button type="button" class="admin-po-chip admin-po-edit' +
+            (state.editando ? ' is-active' : '') + '" id="poEdit" aria-pressed="' +
+            (state.editando ? 'true' : 'false') + '"' +
+            (state.borrando ? ' disabled' : '') + '>Editar</button>' +
+            (state.editando
+                ? '<button type="button" class="admin-btn admin-btn-danger admin-btn-sm admin-po-borrar" id="poBorrar"' +
+                  (state.borrando ? ' disabled' : '') + '>Borrar</button>'
+                : '') +
+            '</span></div>' +
             (state.err ? '<p class="admin-msg admin-msg-error">' + esc(state.err) + '</p>' : '') +
             (state.msg ? '<p class="admin-msg">' + esc(state.msg) + '</p>' : '') +
-            '<p class="admin-muted-text">' + rows.length + ' de ' + state.pedidos.length + ' pedidos</p>' +
-            '<div class="admin-table-wrap">' +
-            '<table class="admin-table admin-table-compact">' +
+            '<p class="admin-muted-text admin-po-count">' + rows.length + ' de ' + state.pedidos.length + ' pedidos</p>' +
+            '<div class="admin-table-wrap admin-po-table-wrap">' +
+            '<table class="admin-table admin-table-compact admin-po-table">' +
             '<thead><tr>' +
-            '<th>Folio</th><th>Cliente</th><th>Artículos</th><th>Total</th><th>Pedido</th><th>Envío</th><th>Acciones</th>' +
+            (state.editando ? '<th class="admin-po-select-head"></th>' : '') +
+            '<th>Folio</th><th>Cliente</th><th>Artículos</th><th>#REF</th><th>Total</th><th>Pedido</th><th>Envío</th><th>Acciones</th>' +
             '</tr></thead><tbody>' +
-            (rows.length ? rows.map(filaHtml).join('') : '<tr><td colspan="7">Sin resultados</td></tr>') +
+            (rows.length
+                ? rows.map(filaHtml).join('')
+                : '<tr><td data-label="" colspan="' + (state.editando ? '9' : '8') + '">Sin resultados</td></tr>') +
             '</tbody></table></div>';
 
         bindFiltros(root);
@@ -249,21 +356,122 @@
                 });
             });
         });
+
         root.querySelectorAll('[data-confirm]').forEach(function (b) {
             b.addEventListener('click', function () {
                 var folio = b.getAttribute('data-confirm');
-                if (!confirm('¿Confirmar pago de ' + folio + ' contra Mercado Pago?')) return;
-                b.disabled = true;
-                setMsg('Confirmando ' + folio + '…');
-                render();
-                backend().callAdminApi('confirmPedidoOnline', { folio: folio }).then(function (res) {
-                    if (!res || res.ok === false) throw new Error((res && res.error) || 'No se pudo confirmar');
-                    setMsg('Pago confirmado: ' + folio);
-                    return cargar();
-                }).catch(function (err) {
-                    setMsg((err && err.message) || String(err), true);
+                confirmDialog({
+                    title: 'Confirmar pago',
+                    message: '¿Consultar Mercado Pago y confirmar el pago de ' + folio + '?',
+                    confirmText: 'Confirmar pago',
+                    cancelText: 'Cancelar',
+                    variant: 'warn',
+                    confirmSuccess: true
+                }).then(function (ok) {
+                    if (!ok) return;
+                    b.disabled = true;
+                    setMsg('Confirmando ' + folio + '…');
                     render();
+                    var p = backend().callAdminApi('confirmPedidoOnline', { folio: folio });
+                    var busy = dialog() && dialog().mientras ? dialog().mientras(p, 'Confirmando pago…') : p;
+                    return busy.then(function (res) {
+                        if (!res || res.ok === false) throw new Error((res && res.error) || 'No se pudo confirmar');
+                        setMsg('Pago confirmado: ' + folio);
+                        return cargar();
+                    }).catch(function (err) {
+                        setMsg((err && err.message) || String(err), true);
+                        render();
+                        return alertDialog({
+                            title: 'No se pudo confirmar',
+                            message: (err && err.message) || String(err)
+                        });
+                    });
                 });
+            });
+        });
+
+        var editBtn = root.querySelector('#poEdit');
+        if (editBtn) {
+            editBtn.addEventListener('click', function () {
+                if (state.borrando) return;
+                state.editando = !state.editando;
+                if (!state.editando) state.seleccion = {};
+                render();
+            });
+        }
+        var borrarBtn = root.querySelector('#poBorrar');
+        if (borrarBtn) borrarBtn.addEventListener('click', borrarSeleccion);
+
+        root.querySelectorAll('[data-select]').forEach(function (input) {
+            input.addEventListener('change', function () {
+                var folio = input.getAttribute('data-select') || '';
+                if (!folio || input.disabled) return;
+                if (input.checked) state.seleccion[folio] = true;
+                else delete state.seleccion[folio];
+                var tr = input.closest('tr');
+                if (tr) tr.classList.toggle('admin-po-row-selected', !!input.checked);
+            });
+        });
+    }
+
+    function borrarSeleccion() {
+        if (state.borrando) return;
+        var folios = Object.keys(state.seleccion).filter(function (folio) {
+            return state.seleccion[folio];
+        });
+        if (!folios.length) {
+            alertDialog({
+                title: 'Nada seleccionado',
+                message: 'Marca los pedidos que quieres borrar.'
+            });
+            return;
+        }
+        var detalle = folios.length === 1
+            ? folios[0]
+            : (folios.length + ' pedidos (' + folios.join(', ') + ')');
+        confirmDialog({
+            title: 'Borrar pedidos',
+            message: '¿Seguro que quieres borrar ' + detalle + '? Esta acción no se puede deshacer.',
+            confirmText: 'Sí, borrar',
+            cancelText: 'No',
+            variant: 'danger'
+        }).then(function (ok) {
+            if (!ok) return;
+            state.borrando = true;
+            setMsg('Eliminando ' + folios.length + ' pedido(s)…');
+            render();
+            var okN = 0;
+            var fallos = [];
+            var cadena = Promise.resolve();
+            folios.forEach(function (folio) {
+                cadena = cadena.then(function () {
+                    return backend().callAdminApi('deletePedidoOnline', { folio: folio }).then(function (res) {
+                        if (!res || res.ok === false) {
+                            throw new Error((res && res.error) || 'No se pudo borrar');
+                        }
+                        okN += 1;
+                        delete state.seleccion[folio];
+                    }).catch(function (err) {
+                        fallos.push(folio + ': ' + ((err && err.message) || String(err)));
+                    });
+                });
+            });
+            var busy = dialog() && dialog().mientras
+                ? dialog().mientras(cadena, 'Eliminando pedidos…')
+                : cadena;
+            return busy.then(function () {
+                state.borrando = false;
+                if (!fallos.length) {
+                    state.editando = false;
+                    state.seleccion = {};
+                    setMsg('');
+                } else {
+                    setMsg(
+                        'No se pudieron borrar: ' + fallos.join(' · '),
+                        true
+                    );
+                }
+                return cargar(!!fallos.length);
             });
         });
     }
@@ -274,6 +482,9 @@
         state.estado = 'todos';
         state.desde = '';
         state.hasta = '';
+        state.editando = false;
+        state.seleccion = {};
+        state.borrando = false;
         cargar();
     }
 

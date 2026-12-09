@@ -1,7 +1,8 @@
 /**
  * API para editar INVENTARIO desde el panel admin (localhost).
  * 1. Pega en Extensiones > Apps Script del libro INVENTARIO.
- * 2. Ajusta ADMIN_SECRET si quieres (debe coincidir con admin/admin-config.js).
+ * 2. En Proyecto → Configuración del proyecto → Propiedades de la secuencia de comandos
+ *    crea ADMIN_SECRET. Sin esa propiedad la API rechaza todo.
  * 3. Implementar > Nueva implementación > Aplicación web
  *    - Ejecutar como: yo | Acceso: cualquiera
  * 4. Copia la URL en admin-config.js → appsScriptUrl
@@ -10,7 +11,6 @@
 var SPREADSHEET_ID = '195xshQr985FH1FI4xzBhQrvrBEayAE5_manTNrfH-ko';
 var HOJA_INVENTARIO = 'INVENTARIO';
 var HOJA_VENTAS = 'VENTAS';
-var ADMIN_SECRET = 'OBebeClotes.1';
 var COL_STOCK = 3;
 var FILA_DATOS_INICIO = 3;
 var NUM_COLUMNAS = 29;
@@ -19,8 +19,13 @@ function jsonOut(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
+function adminSecret() {
+  return String(PropertiesService.getScriptProperties().getProperty('ADMIN_SECRET') || '').trim();
+}
+
 function checkAuth(body) {
-  if (!body || body.secret !== ADMIN_SECRET) {
+  var secret = adminSecret();
+  if (!secret || !body || body.secret !== secret) {
     return { ok: false, error: 'No autorizado' };
   }
   return null;
@@ -58,7 +63,8 @@ function doPost(e) {
 
 function doGet(e) {
   var secret = e && e.parameter && e.parameter.secret;
-  if (secret !== ADMIN_SECRET) {
+  var esperado = adminSecret();
+  if (!esperado || secret !== esperado) {
     return jsonOut({ ok: false, error: 'No autorizado' });
   }
   return jsonOut({ ok: true, hoja: HOJA_INVENTARIO, columnas: NUM_COLUMNAS });

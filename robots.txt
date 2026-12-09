@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /diag.html
+Disallow: /test.html
+Disallow: /mercadolibre-callback.html
+Disallow: /movil.html
+Disallow: /checkout.html
+Disallow: /checkout-exito.html
+Disallow: /checkout-error.html
+Disallow: /checkout-pendiente.html
+
+Sitemap: https://obebe.store/sitemap.xml

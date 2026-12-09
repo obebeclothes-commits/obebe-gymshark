@@ -2865,7 +2865,7 @@ const productosHombre = [
         nombre: "DEVANT SEAMLESS LONG SLEEVE T-SHIRT",
         categoria: "Hombre",
         precio: 1429.00,
-        stock: 2,
+        stock: 0,
         imagen1: "hombre/239.webp",
         imagen2: "hombre/239.1.webp",
         talla: "L",

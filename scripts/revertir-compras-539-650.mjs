@@ -6,7 +6,11 @@
 const SUPABASE_URL = 'https://yueajorzawaanubgekpm.supabase.co';
 const ANON = 'sb_publishable_eML6LBPIdOyq0XRX2r6uEw_HCAsGAbp';
 const ADMIN_API = SUPABASE_URL + '/functions/v1/admin-api';
-const SECRET = process.env.OBEBE_ADMIN_SECRET || 'OBebeClotes.1';
+const SECRET = process.env.OBEBE_ADMIN_SECRET || '';
+if (!SECRET) {
+  console.error('Falta la variable de entorno OBEBE_ADMIN_SECRET');
+  process.exit(1);
+}
 const REF_MIN = 539;
 const REF_MAX = 650;
 const NUM_COLS = 29;

@@ -199,11 +199,32 @@
         return clave === 'si' || clave === 'yes' || clave === '1' || clave === 'true';
     }
 
-    function parsearPrecioOfertaSemanal(valor) {
+    function parsearPctOfertaSemanal(valor) {
+        var t = String(valor || '').trim();
+        if (!/%/.test(t)) return 0;
+        var n = parseFloat(t.replace(/%/g, '').replace(',', '.').trim());
+        if (isNaN(n) || n <= 0 || n >= 100) return 0;
+        return Math.round(n * 100) / 100;
+    }
+
+    function celdaIndicaOfertaSemanal(valor) {
+        if (parsearPrecio(valor) > 0 && !/%/.test(String(valor || ''))) return true;
+        if (parsearPctOfertaSemanal(valor) > 0) return true;
+        var clave = normTexto(valor).replace(/í/g, 'i');
+        if (!clave) return false;
+        if (clave === 'oferta semanal' || clave.indexOf('oferta semanal') >= 0) return true;
+        return clave === 'si' || clave === 'yes' || clave === '1' || clave === 'true' || clave === 'x';
+    }
+
+    function parsearPrecioOfertaSemanal(valor, precioRetail) {
+        var pct = parsearPctOfertaSemanal(valor);
+        var retail = Number(precioRetail) || 0;
+        if (pct > 0 && retail > 0) {
+            return Math.round(retail * (1 - pct / 100) * 100) / 100;
+        }
+        if (/%/.test(String(valor || ''))) return 0;
         var precio = parsearPrecio(valor);
         if (precio > 0) return precio;
-        var clave = normTexto(valor).replace(/í/g, 'i');
-        if (clave === 'oferta semanal' || clave.indexOf('oferta semanal') >= 0) return 0;
         return 0;
     }
 
@@ -543,7 +564,12 @@
             var fechaStock = parsearFechaStock(celdaInv(f, IX, 'fechaStock'));
             var refImagen = parsearNumeroImagen(celdaInv(f, IX, 'imagen'));
             var coleccion = normalizarColeccion(celdaInv(f, IX, 'coleccion') || '');
-            var precioOfertaSemanal = parsearPrecioOfertaSemanal(celdaInv(f, IX, 'ofertaSemanal'));
+            var rawOferta = celdaInv(f, IX, 'ofertaSemanal');
+            var precioOfertaSemanal = parsearPrecioOfertaSemanal(rawOferta, precio);
+            var ofertaSemanal = celdaIndicaOfertaSemanal(rawOferta) || precioOfertaSemanal > 0;
+            if (ofertaSemanal && precioOfertaSemanal <= 0 && precio > 0) {
+                precioOfertaSemanal = Math.round(precio * 0.75 * 100) / 100;
+            }
             if (stock > 0) {
                 if (talla) opciones.tallas.add(talla);
                 if (color) opciones.colores.add(color);
@@ -570,6 +596,7 @@
                 refImagen: refImagen,
                 coleccion: coleccion,
                 precioOfertaSemanal: precioOfertaSemanal,
+                ofertaSemanal: ofertaSemanal,
                 inventarioFilaId: inventarioFilaId
             };
             var previo = mapa.get(clave);
@@ -589,6 +616,7 @@
                 if (talla) previo.talla = talla;
                 if (coleccion) previo.coleccion = coleccion;
                 if (precioOfertaSemanal > 0) previo.precioOfertaSemanal = precioOfertaSemanal;
+                previo.ofertaSemanal = !!(previo.ofertaSemanal || ofertaSemanal);
                 if (inventarioFilaId && !previo.inventarioFilaId) previo.inventarioFilaId = inventarioFilaId;
             } else {
                 mapa.set(clave, datosFila);
@@ -753,7 +781,10 @@
         if (datos.nombre) p.nombre = datos.nombre;
         if (datos.coleccion) p.coleccionCatalogo = datos.coleccion;
         p.precioOfertaSemanal = Number(datos.precioOfertaSemanal) || 0;
-        p.ofertaSemanal = p.precioOfertaSemanal > 0;
+        p.ofertaSemanal = !!(datos.ofertaSemanal || p.precioOfertaSemanal > 0);
+        if (p.ofertaSemanal && p.precioOfertaSemanal <= 0 && (Number(p.precio) || 0) > 0) {
+            p.precioOfertaSemanal = Math.round(Number(p.precio) * 0.75 * 100) / 100;
+        }
         if (datos.inventarioFilaId) p.inventarioFilaId = datos.inventarioFilaId;
     }
 
@@ -993,7 +1024,7 @@
             coleccion: datosFila.coleccion || '',
             coleccionCatalogo: datosFila.coleccion || '',
             precioOfertaSemanal: datosFila.precioOfertaSemanal || 0,
-            ofertaSemanal: (datosFila.precioOfertaSemanal || 0) > 0,
+            ofertaSemanal: !!(datosFila.ofertaSemanal || (datosFila.precioOfertaSemanal || 0) > 0),
             fechaStock: datosFila.fechaStock || '',
             inventarioFilaId: datosFila.inventarioFilaId || 0
         };

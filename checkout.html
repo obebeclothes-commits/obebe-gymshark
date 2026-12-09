@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Checkout — Obebe Clothes</title>
     <meta name="robots" content="noindex">
-    <link rel="stylesheet" href="styles.css?v=20261208wa2">
+    <link rel="stylesheet" href="styles.css?v=20261209tiktok">
     <style>
         .checkout-page {
             max-width: 920px;
@@ -474,6 +474,10 @@
             opacity: 0.45;
             cursor: not-allowed;
         }
+        .checkout-payment-methods {
+            margin-top: 0.15rem;
+            padding: 0.1rem 0 0.2rem;
+        }
         .checkout-mobile-summary {
             display: none;
             margin: 0 0 1.25rem;
@@ -602,11 +606,11 @@
                     </div>
                     <div id="checkoutShipBlock">
                         <div class="checkout-form-row">
-                            <label>Calle
-                                <input id="destCalle" name="calle" type="text" autocomplete="address-line1" maxlength="45">
+                            <label>Calle *
+                                <input id="destCalle" name="calle" type="text" autocomplete="address-line1" maxlength="80" required>
                             </label>
-                            <label>Número
-                                <input id="destNumero" name="numero" type="text" autocomplete="address-line2" maxlength="10">
+                            <label>Número *
+                                <input id="destNumero" name="numero" type="text" autocomplete="address-line2" maxlength="20" required>
                             </label>
                         </div>
                         <div class="checkout-form-row">
@@ -682,6 +686,15 @@
                 </div>
                 <div class="checkout-order-pay">
                     <button type="button" class="checkout-btn" id="checkoutContinueBtn" disabled>Continuar al pago</button>
+                    <div class="cart-payment-methods checkout-payment-methods" aria-label="Tarjetas aceptadas con Mercado Pago">
+                        <span class="pay-card pay-visa" aria-label="Visa">VISA</span>
+                        <span class="pay-card pay-mc" aria-label="Mastercard" title="Mastercard">
+                            <svg viewBox="0 0 36 22" aria-hidden="true"><circle cx="13" cy="11" r="7.2" fill="#EB001B"/><circle cx="23" cy="11" r="7.2" fill="#F79E1B"/><path fill="#FF5F00" d="M18 5.5a7.2 7.2 0 0 1 0 11.4 7.2 7.2 0 0 1 0-11.4z"/></svg>
+                        </span>
+                        <span class="pay-card pay-amex" aria-label="American Express">AMEX</span>
+                        <span class="pay-card pay-carnet" aria-label="Carnet">carnet</span>
+                        <span class="pay-card pay-mp" aria-label="Mercado Pago">MP</span>
+                    </div>
                 </div>
             </section>
         </div>

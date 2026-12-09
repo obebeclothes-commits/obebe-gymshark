@@ -11,19 +11,22 @@
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
-const ORIGEN = {
-  name: "Daniel Rodriguez Flores",
-  company: "Obebe Clothes",
-  phone: "4462207365",
-  email: "obebeclothes@gmail.com",
-  reference: "Priv del 57 13",
-  street1: "Priv. del 57 #13",
-  country_code: "MX",
-  postal_code: "76000",
-  area_level1: "Querétaro",
-  area_level2: "Querétaro",
-  area_level3: "Centro",
-};
+function origenEnvio(): {
+  name: string;
+  company: string;
+  phone: string;
+  email: string;
+  reference: string;
+  street1: string;
+} | null {
+  const name = String(Deno.env.get("SHIP_FROM_NAME") || "").trim();
+  const phone = String(Deno.env.get("SHIP_FROM_PHONE") || "").trim();
+  const email = String(Deno.env.get("SHIP_FROM_EMAIL") || "").trim();
+  const street1 = String(Deno.env.get("SHIP_FROM_STREET") || "").trim();
+  const reference = String(Deno.env.get("SHIP_FROM_REFERENCE") || street1).trim();
+  if (!name || !phone || !email || !street1) return null;
+  return { name, company: "Obebe Clothes", phone, email, reference, street1 };
+}
 
 function adminClient() {
   return createClient(
@@ -78,7 +81,7 @@ function addressForShipment(a: {
     name: clip(a.name, 30) || "Cliente",
     company: clip(a.company, 60) || "Particular",
     phone: clip(a.phone, 20) || "0000000000",
-    email: clip(a.email, 80) || ORIGEN.email,
+    email: clip(a.email, 80) || "cliente@obebe.store",
     reference: clip(a.reference, 30) || "Domicilio",
   };
 }
@@ -459,7 +462,7 @@ Deno.serve(async (req) => {
         tracking,
         labelUrl,
         status: polled.status,
-        detail: tracking || labelUrl ? undefined : polled.raw,
+        error: tracking || labelUrl ? undefined : "La guía aún no está lista",
       }, tracking || labelUrl ? 200 : 202);
     }
 
@@ -468,6 +471,28 @@ Deno.serve(async (req) => {
     ).trim();
     if (!rateId) {
       return json({ ok: false, error: "Pedido sin rate_id de Skydropx" }, 400);
+    }
+
+    const origen = origenEnvio();
+    if (!origen) {
+      return json({ ok: false, error: "Falta la configuración del remitente" }, 503);
+    }
+
+    if (envioPrev?.id && !existingShipmentId) {
+      const { data: locked, error: lockErr } = await sb
+        .from("envios")
+        .update({ estado: "creando", updated_at: new Date().toISOString() })
+        .eq("id", envioPrev.id)
+        .in("estado", ["pendiente", "error"])
+        .select("id")
+        .maybeSingle();
+      if (lockErr) {
+        console.error("create-shipment lock", lockErr.message);
+        return json({ ok: false, error: "No se pudo reservar la guía" }, 500);
+      }
+      if (!locked) {
+        return json({ ok: false, error: "La guía ya se está generando" }, 409);
+      }
     }
 
     const streetTo = clip(
@@ -479,18 +504,18 @@ Deno.serve(async (req) => {
       name: pedido.cliente_nombre || "Cliente",
       company: "Particular",
       phone: pedido.cliente_telefono || "0000000000",
-      email: pedido.cliente_email || ORIGEN.email,
+      email: pedido.cliente_email || "cliente@obebe.store",
       reference: pedido.dest_referencia || pedido.dest_colonia || "Domicilio",
       street1: streetTo,
     });
 
     const addressFrom = addressForShipment({
-      name: ORIGEN.name,
-      company: ORIGEN.company,
-      phone: ORIGEN.phone,
-      email: ORIGEN.email,
-      reference: ORIGEN.reference,
-      street1: ORIGEN.street1,
+      name: origen.name,
+      company: origen.company,
+      phone: origen.phone,
+      email: origen.email,
+      reference: origen.reference,
+      street1: origen.street1,
     });
 
     const token = await tokenSkydropx();
@@ -664,9 +689,7 @@ Deno.serve(async (req) => {
       pendingLabel: !(tracking || finalLabel),
     });
   } catch (e) {
-    return json(
-      { ok: false, error: e instanceof Error ? e.message : String(e) },
-      500,
-    );
+    console.error("create-shipment", e instanceof Error ? e.message : "error");
+    return json({ ok: false, error: "No se pudo generar la guía" }, 500);
   }
 });

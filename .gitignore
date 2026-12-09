@@ -17,6 +17,10 @@ supabase/.temp/
 *.log
 npm-debug.log*
 
+# Temporales locales (pueden traer respuestas de APIs o CSV)
+.tmp*
+*.tmp-*
+
 # -----------------------------------------------------------------------------
 # Local / no subir a GitHub
 # -----------------------------------------------------------------------------

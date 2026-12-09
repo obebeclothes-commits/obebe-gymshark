@@ -148,6 +148,15 @@ function adminClient() {
   return createClient(url, key);
 }
 
+function clientIp(req: Request): string {
+  const cf = String(req.headers.get("cf-connecting-ip") || "").trim();
+  if (cf) return cf.slice(0, 80);
+  const real = String(req.headers.get("x-real-ip") || "").trim();
+  if (real) return real.slice(0, 80);
+  const xff = String(req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
+  return (xff || "unknown").slice(0, 80);
+}
+
 function skydropxBase(): string {
   return String(Deno.env.get("SKYDROPX_API_BASE") || "https://api-pro.skydropx.com")
     .trim()
@@ -276,6 +285,20 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const sbCupo = adminClient();
+    const { data: cupoOk, error: cupoErr } = await sbCupo.rpc("consumir_cupo", {
+      p_clave: "quote:" + clientIp(req),
+      p_ventana_seg: 600,
+      p_max: 20,
+    });
+    if (cupoErr) {
+      console.error("shipping-quote cupo", cupoErr.message);
+      return json(req, { ok: false, error: "Servicio no disponible" }, 503);
+    }
+    if (cupoOk !== true) {
+      return json(req, { ok: false, error: "Demasiadas cotizaciones. Espera unos minutos." }, 429);
+    }
+
     const body = await req.json().catch(() => ({}));
     const destinoNorm = normalizarDestino((body?.destino || {}) as DestinoIn);
     if ("error" in destinoNorm) {
@@ -334,15 +357,8 @@ Deno.serve(async (req) => {
     });
     const createBody = await createRes.json().catch(() => ({}));
     if (!createRes.ok || !createBody?.id) {
-      return json(
-        req,
-        {
-          ok: false,
-          error: `Skydropx cotización ${createRes.status}`,
-          detail: createBody?.error || createBody?.message || createBody,
-        },
-        502,
-      );
+      console.error("shipping-quote create", createRes.status);
+      return json(req, { ok: false, error: "No se pudo cotizar el envío" }, 502);
     }
 
     const quotationId = String(createBody.id);
@@ -362,16 +378,8 @@ Deno.serve(async (req) => {
         );
         const pollBody = await pollRes.json().catch(() => ({}));
         if (!pollRes.ok) {
-          return json(
-            req,
-            {
-              ok: false,
-              error: `Skydropx poll ${pollRes.status}`,
-              quotationId,
-              detail: pollBody,
-            },
-            502,
-          );
+          console.error("shipping-quote poll", pollRes.status);
+          return json(req, { ok: false, error: "No se pudo cotizar el envío" }, 502);
         }
         final = pollBody;
         if (final?.is_completed) break;
@@ -415,7 +423,12 @@ Deno.serve(async (req) => {
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
+    console.error("shipping-quote", msg);
     const status = msg.includes("SKYDROPX_CLIENT") ? 503 : 500;
-    return json(req, { ok: false, error: msg }, status);
+    return json(
+      req,
+      { ok: false, error: status === 503 ? "Envíos no disponibles" : "No se pudo cotizar el envío" },
+      status,
+    );
   }
 });

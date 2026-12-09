@@ -26,7 +26,7 @@ const IDX = {
   ofertaSemanal: 24,
 };
 
-const RESERVA_MINUTOS = 25;
+const RESERVA_MINUTOS = 40;
 const FACTOR_OFERTA = 0.75;
 const FACTOR_10OFF = 0.9;
 
@@ -232,9 +232,75 @@ async function tokenSkydropx(): Promise<string | null> {
   return res.ok && body?.access_token ? String(body.access_token) : null;
 }
 
+const ESTADOS_MX = new Set([
+  "Aguascalientes", "Baja California", "Baja California Sur", "Campeche", "Chiapas",
+  "Chihuahua", "Ciudad de México", "Coahuila", "Colima", "Durango", "Estado de México",
+  "Guanajuato", "Guerrero", "Hidalgo", "Jalisco", "Michoacán", "Morelos", "Nayarit",
+  "Nuevo León", "Oaxaca", "Puebla", "Querétaro", "Quintana Roo", "San Luis Potosí",
+  "Sinaloa", "Sonora", "Tabasco", "Tamaulipas", "Tlaxcala", "Veracruz", "Yucatán", "Zacatecas",
+]);
+
+const PESO_G_POR_TIPO: Record<string, number> = {
+  pants: 500, pant: 500, pantalon: 500, "pantalón": 500,
+  "t-shirt": 180, tshirt: 180, playera: 180, sudadera: 600, hoodie: 600, hoodies: 600,
+  "compression shirt": 180, compression: 180, gorra: 100, cap: 100, jacket: 800, chamarra: 800,
+  jogger: 500, joggers: 500, leggings: 150, "long sleeve": 300, longsleeve: 300,
+  short: 250, shorts: 250, sweater: 500, "tank top": 200, tank: 200, tenis: 1000, sneakers: 1000,
+  top: 300, "mujer:accesorios": 400, accesorios: 400, accesorio: 400, bag: 1000, bolsa: 1000,
+  "crop top": 150, croptop: 150, dress: 150, vestido: 150, "mujer:gorra": 200, "mujer:hoodie": 800,
+  "sport bra": 150, sportbra: 150, bra: 150, straps: 100, strap: 100, "mujer:t-shirt": 180,
+  "mujer:top": 200, "tops de mujer": 120, "top mujer": 120,
+};
+
+function pesoGramosDesdeTipo(tipo: string): number {
+  const t = String(tipo || "").trim().toLowerCase();
+  if (!t) return 250;
+  if (PESO_G_POR_TIPO[t] != null) return PESO_G_POR_TIPO[t];
+  for (const key of Object.keys(PESO_G_POR_TIPO)) {
+    if (t.includes(key)) return PESO_G_POR_TIPO[key];
+  }
+  return 250;
+}
+
+function clientIp(req: Request): string {
+  const cf = String(req.headers.get("cf-connecting-ip") || "").trim();
+  if (cf) return cf.slice(0, 80);
+  const real = String(req.headers.get("x-real-ip") || "").trim();
+  if (real) return real.slice(0, 80);
+  const xff = String(req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
+  return (xff || "unknown").slice(0, 80);
+}
+
+function soloDigitos(v: unknown): string {
+  return String(v || "").replace(/\D/g, "");
+}
+
+function cpDeCotizacion(body: Record<string, unknown>): string {
+  const bags = [body, body.quotation, body.data].filter((x) => x && typeof x === "object") as Record<string, unknown>[];
+  for (const bag of bags) {
+    const addr = (bag.address_to || bag.addressTo) as Record<string, unknown> | undefined;
+    if (!addr || typeof addr !== "object") continue;
+    const cp = soloDigitos(addr.postal_code || addr.postalCode || addr.zip_code || addr.zip).slice(0, 5);
+    if (cp) return cp;
+  }
+  return "";
+}
+
+function pesoDeCotizacion(body: Record<string, unknown>): number | null {
+  const bags = [body, body.quotation, body.data].filter((x) => x && typeof x === "object") as Record<string, unknown>[];
+  for (const bag of bags) {
+    const parcels = bag.parcels || bag.packages;
+    if (!Array.isArray(parcels) || !parcels[0] || typeof parcels[0] !== "object") continue;
+    const w = Number((parcels[0] as Record<string, unknown>).weight);
+    if (Number.isFinite(w) && w > 0) return w;
+  }
+  return null;
+}
+
 async function validarTarifaEnvio(
   quotationId: string,
   rateId: string,
+  esperado: { cp: string; pesoKg: number },
 ): Promise<{ ok: true; total: number; provider: string; service: string } | { ok: false; error: string }> {
   if (!quotationId || !rateId) {
     return { ok: false, error: "Falta cotización / tarifa de envío" };
@@ -263,6 +329,16 @@ async function validarTarifaEnvio(
   if (!(total > 0)) {
     return { ok: false, error: "Tarifa de envío sin monto" };
   }
+  const cpCot = cpDeCotizacion(body as Record<string, unknown>);
+  const pesoCot = pesoDeCotizacion(body as Record<string, unknown>);
+  if (!cpCot || cpCot !== esperado.cp) {
+    console.warn("create-order cotizacion cp", cpCot ? "distinto" : "ausente");
+    return { ok: false, error: "La cotización no corresponde a este destino. Vuelve a cotizar." };
+  }
+  if (pesoCot == null || Math.abs(pesoCot - esperado.pesoKg) > 0.05) {
+    console.warn("create-order cotizacion peso", pesoCot ?? "ausente", esperado.pesoKg);
+    return { ok: false, error: "La cotización no corresponde al paquete. Vuelve a cotizar." };
+  }
   return {
     ok: true,
     total,
@@ -285,7 +361,8 @@ Deno.serve(async (req) => {
 
   const mpToken = Deno.env.get("MP_ACCESS_TOKEN") || "";
   if (!mpToken) {
-    return json(req, { ok: false, error: "Falta secret MP_ACCESS_TOKEN" }, 503);
+    console.error("create-order falta MP_ACCESS_TOKEN");
+    return json(req, { ok: false, error: "Pagos no disponibles" }, 503);
   }
 
   try {
@@ -304,13 +381,19 @@ Deno.serve(async (req) => {
     const estado = String(destino.estado || "").trim();
     const cp = String(destino.codigoPostal || "").replace(/\D/g, "").slice(0, 5);
 
-    if (!nombre) return json(req, { ok: false, error: "Nombre obligatorio" }, 400);
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    const tel = telefono.replace(/\D/g, "").slice(0, 15);
+    if (!nombre || nombre.length > 120) return json(req, { ok: false, error: "Nombre obligatorio" }, 400);
+    if (!email || email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return json(req, { ok: false, error: "Correo inválido" }, 400);
     }
-    if (!/^\d{5}$/.test(cp) || !colonia || !municipio || !estado) {
+    if (tel.length !== 10) return json(req, { ok: false, error: "Teléfono inválido" }, 400);
+    if (calle.length < 2 || calle.length > 80 || !numero || numero.length > 20) {
+      return json(req, { ok: false, error: "Calle y número son obligatorios" }, 400);
+    }
+    if (!/^\d{5}$/.test(cp) || !colonia || colonia.length > 80 || !municipio || municipio.length > 80) {
       return json(req, { ok: false, error: "Destino incompleto" }, 400);
     }
+    if (!ESTADOS_MX.has(estado)) return json(req, { ok: false, error: "Estado inválido" }, 400);
 
     const itemsReq = itemsIn
       .map((it) => ({
@@ -334,35 +417,27 @@ Deno.serve(async (req) => {
     }));
     const totalPiezas = lineas.reduce((s, l) => s + l.cantidad, 0);
 
-    const tarifa = await validarTarifaEnvio(
-      String(envioIn.quotationId || ""),
-      String(envioIn.rateId || ""),
-    );
-    if (!tarifa.ok) return json(req, { ok: false, error: tarifa.error }, 400);
-
     const sb = adminClient();
+    const esPreview = body?.preview === true;
+    const { data: cupoOk, error: cupoErr } = await sb.rpc("consumir_cupo", {
+      p_clave: (esPreview ? "preview:" : "create:") + clientIp(req),
+      p_ventana_seg: 600,
+      p_max: esPreview ? 20 : 8,
+    });
+    if (cupoErr) {
+      console.error("create-order cupo", cupoErr.message);
+      return json(req, { ok: false, error: "Servicio no disponible" }, 503);
+    }
+    if (cupoOk !== true) {
+      return json(req, { ok: false, error: "Demasiados intentos. Espera unos minutos." }, 429);
+    }
 
-    // Liberar reservas vencidas y reintentos del mismo correo (pago abandonado / fallido).
     const ahoraIso = new Date().toISOString();
     await sb
       .from("pedidos")
-      .update({
-        estado: "expirado",
-        updated_at: ahoraIso,
-        mp_status: "reserva_expirada",
-      })
+      .update({ estado: "expirado", updated_at: ahoraIso, mp_status: "reserva_expirada" })
       .eq("estado", "pendiente_pago")
       .lt("reserva_hasta", ahoraIso);
-
-    await sb
-      .from("pedidos")
-      .update({
-        estado: "cancelado",
-        updated_at: ahoraIso,
-        mp_status: "reintento_cliente",
-      })
-      .eq("estado", "pendiente_pago")
-      .eq("cliente_email", email);
 
     const ids = lineas.map((l) => l.inventarioFilaId);
     const { data: filas, error: filasErr } = await sb
@@ -370,7 +445,8 @@ Deno.serve(async (req) => {
       .select("id,celdas")
       .in("id", ids);
     if (filasErr) {
-      return json(req, { ok: false, error: filasErr.message }, 500);
+      console.error("create-order inventario", filasErr.message);
+      return json(req, { ok: false, error: "No se pudo crear el pedido" }, 500);
     }
     const byId = new Map<number, unknown[]>();
     for (const f of filas || []) {
@@ -406,7 +482,8 @@ Deno.serve(async (req) => {
         p_inventario_fila_id: l.inventarioFilaId,
       });
       if (resErr) {
-        return json(req, { ok: false, error: resErr.message }, 500);
+        console.error("create-order reserva", resErr.message);
+        return json(req, { ok: false, error: "No se pudo crear el pedido" }, 500);
       }
       const reservado = Number(reservadoRaw) || 0;
       const disponible = stockFisico - reservado;
@@ -444,6 +521,17 @@ Deno.serve(async (req) => {
       });
     }
 
+    let gramos = 0;
+    for (const r of ready) gramos += pesoGramosDesdeTipo(r.tipo) * r.cantidad;
+    const pesoKgReal = Math.max(0.1, Math.round((gramos / 1000) * 1000) / 1000);
+    const pesoKgApi = Math.max(1, Math.ceil(pesoKgReal * 1000) / 1000);
+    const tarifa = await validarTarifaEnvio(
+      String(envioIn.quotationId || ""),
+      String(envioIn.rateId || ""),
+      { cp, pesoKg: pesoKgApi },
+    );
+    if (!tarifa.ok) return json(req, { ok: false, error: tarifa.error }, 400);
+
     const subtotalCentavos = ready.reduce(
       (s, r) => s + r.precio_unitario_centavos * r.cantidad,
       0,
@@ -454,78 +542,74 @@ Deno.serve(async (req) => {
       return json(req, { ok: false, error: "Total inválido" }, 400);
     }
 
-    const { data: folioData, error: folioErr } = await sb.rpc("siguiente_folio_pedido");
-    if (folioErr || !folioData) {
-      return json(req, { ok: false, error: folioErr?.message || "No se pudo generar folio" }, 500);
+    if (body?.preview === true) {
+      return json(req, {
+        ok: true,
+        preview: true,
+        subtotal: fromCentavos(subtotalCentavos),
+        envio: fromCentavos(envioCentavos),
+        total: fromCentavos(totalCentavos),
+        lineas: ready.map((r) => ({
+          nombre: r.nombre,
+          cantidad: r.cantidad,
+          precio: fromCentavos(r.precio_unitario_centavos),
+          regla: r.regla_precio,
+        })),
+      });
     }
-    const folio = String(folioData);
-    const reservaHasta = new Date(Date.now() + RESERVA_MINUTOS * 60_000).toISOString();
 
-    const { data: pedidoRow, error: pedidoErr } = await sb
-      .from("pedidos")
-      .insert({
-        folio,
-        estado: "pendiente_pago",
+    const reservaHasta = new Date(Date.now() + RESERVA_MINUTOS * 60_000).toISOString();
+    const { data: creado, error: crearErr } = await sb.rpc("crear_pedido_online", {
+      p: {
+        items: ready.map((r) => ({
+          inventario_fila_id: r.inventarioFilaId,
+          nombre: r.nombre,
+          talla: r.talla,
+          color: r.color,
+          marca: r.marca,
+          tipo: r.tipo,
+          segmento: r.segmento,
+          cantidad: r.cantidad,
+          precio_unitario_centavos: r.precio_unitario_centavos,
+          precio_retail_centavos: r.precio_retail_centavos,
+          regla_precio: r.regla_precio,
+        })),
+        envio_centavos: envioCentavos,
         cliente_nombre: nombre,
         cliente_email: email,
-        cliente_telefono: telefono,
+        cliente_telefono: tel,
         dest_calle: calle,
         dest_numero: numero,
         dest_colonia: colonia,
         dest_municipio: municipio,
         dest_estado: estado,
         dest_cp: cp,
-        dest_pais: "MX",
-        subtotal_centavos: subtotalCentavos,
-        envio_centavos: envioCentavos,
-        total_centavos: totalCentavos,
-        moneda: "MXN",
-        skydropx_quotation_id: String(envioIn.quotationId || ""),
-        skydropx_rate_id: String(envioIn.rateId || ""),
+        quotation_id: String(envioIn.quotationId || ""),
+        rate_id: String(envioIn.rateId || ""),
         paqueteria: tarifa.provider,
-        servicio_envio: tarifa.service,
-        peso_kg: envioIn.pesoKg != null ? Number(envioIn.pesoKg) : null,
+        servicio: tarifa.service,
+        peso_kg: pesoKgReal,
         reserva_hasta: reservaHasta,
-        inventario_descontado: false,
-      })
-      .select("id,folio")
-      .single();
-
-    if (pedidoErr || !pedidoRow) {
-      return json(req, { ok: false, error: pedidoErr?.message || "Error al crear pedido" }, 500);
-    }
-
-    const pedidoId = Number(pedidoRow.id);
-    const itemsInsert = ready.map((r) => ({
-      pedido_id: pedidoId,
-      inventario_fila_id: r.inventarioFilaId,
-      nombre: r.nombre,
-      talla: r.talla,
-      color: r.color,
-      marca: r.marca,
-      tipo: r.tipo,
-      segmento: r.segmento,
-      cantidad: r.cantidad,
-      precio_unitario_centavos: r.precio_unitario_centavos,
-      precio_retail_centavos: r.precio_retail_centavos,
-      regla_precio: r.regla_precio,
-    }));
-
-    const { error: itemsErr } = await sb.from("pedido_items").insert(itemsInsert);
-    if (itemsErr) {
-      await sb.from("pedidos").update({ estado: "cancelado" }).eq("id", pedidoId);
-      return json(req, { ok: false, error: itemsErr.message }, 500);
-    }
-
-    await sb.from("envios").insert({
-      pedido_id: pedidoId,
-      skydropx_quotation_id: String(envioIn.quotationId || ""),
-      skydropx_rate_id: String(envioIn.rateId || ""),
-      paqueteria: tarifa.provider,
-      servicio: tarifa.service,
-      costo_centavos: envioCentavos,
-      estado: "pendiente",
+      },
     });
+    if (crearErr) {
+      console.error("create-order rpc", crearErr.message);
+      return json(req, { ok: false, error: "No se pudo crear el pedido" }, 500);
+    }
+    const row = (creado || {}) as Record<string, unknown>;
+    if (row.ok !== true) {
+      return json(
+        req,
+        { ok: false, error: String(row.error || "No se pudo crear el pedido") },
+        Number(row.status) || 409,
+      );
+    }
+    const folio = String(row.folio || "");
+    const pedidoId = Number(row.pedido_id);
+    const accesoToken = String(row.acceso_token || "");
+    if (!folio || !(pedidoId > 0) || !accesoToken) {
+      return json(req, { ok: false, error: "No se pudo crear el pedido" }, 500);
+    }
 
     const base = siteBase(req, body as Record<string, unknown>);
     const mpItems = [
@@ -584,16 +668,8 @@ Deno.serve(async (req) => {
           notas: JSON.stringify(mpBody).slice(0, 1800),
         })
         .eq("id", pedidoId);
-      return json(
-        req,
-        {
-          ok: false,
-          error: `Mercado Pago ${mpRes.status}`,
-          detail: mpBody?.message || mpBody?.error || mpBody,
-          folio,
-        },
-        502,
-      );
+      console.error("create-order mp", mpRes.status);
+      return json(req, { ok: false, error: "No se pudo abrir el pago" }, 502);
     }
 
     await sb
@@ -609,15 +685,15 @@ Deno.serve(async (req) => {
       ok: true,
       folio,
       pedidoId,
+      accesoToken,
       total: fromCentavos(totalCentavos),
       subtotal: fromCentavos(subtotalCentavos),
       envio: fromCentavos(envioCentavos),
-      mpOrderId: String(mpBody.id),
       checkoutUrl: String(mpBody.checkout_url),
       reservaHasta,
     });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return json(req, { ok: false, error: msg }, 500);
+    console.error("create-order", e instanceof Error ? e.message : "error");
+    return json(req, { ok: false, error: "No se pudo crear el pedido" }, 500);
   }
 });

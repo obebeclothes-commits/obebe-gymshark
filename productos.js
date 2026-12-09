@@ -1032,8 +1032,8 @@ function generarFiltros(productos) {
             const item = document.createElement('div');
             item.className = 'filter-checkbox-item';
             item.innerHTML = `
-                <input type="checkbox" id="talla-${talla}" value="${talla}" class="filter-checkbox">
-                <label for="talla-${talla}">${talla}</label>
+                <input type="checkbox" id="talla-${escapeHtml(talla)}" value="${escapeHtml(talla)}" class="filter-checkbox">
+                <label for="talla-${escapeHtml(talla)}">${escapeHtml(talla)}</label>
             `;
             tallaFilters.appendChild(item);
         });
@@ -1047,8 +1047,8 @@ function generarFiltros(productos) {
             const item = document.createElement('div');
             item.className = 'filter-checkbox-item';
             item.innerHTML = `
-                <input type="checkbox" id="tipo-${tipo}" value="${tipo}" class="filter-checkbox">
-                <label for="tipo-${tipo}">${tipo}</label>
+                <input type="checkbox" id="tipo-${escapeHtml(tipo)}" value="${escapeHtml(tipo)}" class="filter-checkbox">
+                <label for="tipo-${escapeHtml(tipo)}">${escapeHtml(tipo)}</label>
             `;
             tipoFilters.appendChild(item);
         });
@@ -1063,8 +1063,8 @@ function generarFiltros(productos) {
             const item = document.createElement('div');
             item.className = 'filter-checkbox-item';
             item.innerHTML = `
-                <input type="checkbox" id="color-${safeId}" value="${color.replace(/"/g, '&quot;')}" class="filter-checkbox">
-                <label for="color-${safeId}">${color}</label>
+                <input type="checkbox" id="color-${safeId}" value="${escapeHtml(color)}" class="filter-checkbox">
+                <label for="color-${safeId}">${escapeHtml(color)}</label>
             `;
             colorFilters.appendChild(item);
         });
@@ -1080,8 +1080,8 @@ function generarFiltros(productos) {
                 const item = document.createElement('div');
                 item.className = 'filter-checkbox-item';
                 item.innerHTML = `
-                    <input type="checkbox" id="marca-${safeId}" value="${marca.replace(/"/g, '&quot;')}" class="filter-checkbox">
-                    <label for="marca-${safeId}">${marca}</label>
+                    <input type="checkbox" id="marca-${safeId}" value="${escapeHtml(marca)}" class="filter-checkbox">
+                    <label for="marca-${safeId}">${escapeHtml(marca)}</label>
                 `;
                 marcaFilters.appendChild(item);
             });
@@ -1464,9 +1464,29 @@ function aplicarBusquedaYRenderizar(productosFiltrados) {
 // ========== FUNCIONALIDAD DEL CARRITO ==========
 
 // Obtener carrito del localStorage
+function escapeHtml(s) {
+    return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function srcImagenSegura(src) {
+    var s = String(src || '').trim();
+    if (!s || /[\s"'<>]/.test(s) || /^(javascript|data):/i.test(s)) return '';
+    if (/^https?:\/\//i.test(s) || s.charAt(0) === '/' || /^[a-z0-9_./-]+$/i.test(s)) return s;
+    return '';
+}
+
 function obtenerCarrito() {
-    const carrito = localStorage.getItem('carrito');
-    return carrito ? JSON.parse(carrito) : [];
+    try {
+        const carrito = JSON.parse(localStorage.getItem('carrito') || '[]');
+        return Array.isArray(carrito) ? carrito : [];
+    } catch (e) {
+        return [];
+    }
 }
 
 // Guardar carrito en localStorage
@@ -1614,25 +1634,23 @@ function renderizarCarrito() {
         const itemDiv = document.createElement('div');
         itemDiv.className = 'cart-item';
         
-        const imagenSrc = esRutaImagen(item.imagen1) ? item.imagen1 : '🛍️';
-        const imagenHTML = esRutaImagen(item.imagen1) 
-            ? `<img src="${item.imagen1}" alt="${item.nombre}" class="cart-item-image" loading="lazy">`
-            : `<div class="cart-item-image" style="display: flex; align-items: center; justify-content: center; font-size: 2rem; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">${imagenSrc}</div>`;
+        const imagenSegura = srcImagenSegura(item.imagen1);
+        const imagenHTML = esRutaImagen(item.imagen1) && imagenSegura
+            ? `<img src="${escapeHtml(imagenSegura)}" alt="${escapeHtml(item.nombre)}" class="cart-item-image" loading="lazy">`
+            : `<div class="cart-item-image" style="display: flex; align-items: center; justify-content: center; font-size: 2rem;">🛍️</div>`;
         
         const subtotal = item.precio * item.cantidad;
         total += subtotal;
         const colorItem = item.color || '';
-        const tallaEscaped = (item.talla + '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        const colorEscaped = (colorItem + '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
         itemDiv.innerHTML = `
             ${imagenHTML}
             <div class="cart-item-info">
-                <div class="cart-item-name">${item.nombre}</div>
-                <div class="cart-item-details">Talla: ${item.talla}${colorItem ? ' | Color: ' + colorItem : ''} | Cantidad: ${item.cantidad}</div>
+                <div class="cart-item-name">${escapeHtml(item.nombre)}</div>
+                <div class="cart-item-details">Talla: ${escapeHtml(item.talla)}${colorItem ? ' | Color: ' + escapeHtml(colorItem) : ''} | Cantidad: ${escapeHtml(item.cantidad)}</div>
                 <div class="cart-item-price">$${formatearPrecio(subtotal)}</div>
             </div>
-            <button class="remove-item-btn" data-cart-remove data-id="${item.id}" data-talla="${tallaEscaped.replace(/"/g, '&quot;')}" data-color="${colorEscaped.replace(/"/g, '&quot;')}" aria-label="Eliminar">×</button>
+            <button class="remove-item-btn" data-cart-remove data-id="${escapeHtml(item.id)}" data-talla="${escapeHtml(item.talla)}" data-color="${escapeHtml(colorItem)}" aria-label="Eliminar">×</button>
         `;
 
         cartItems.appendChild(itemDiv);
@@ -2261,12 +2279,17 @@ function inicializarEventosFiltros() {
         const productosFiltrados = aplicarFiltrosYOrdenar(productosCategoria);
         aplicarBusquedaYRenderizar(productosFiltrados);
     }
+    var buscarTimer = null;
+    function programarBusqueda() {
+        if (buscarTimer) clearTimeout(buscarTimer);
+        buscarTimer = setTimeout(onSearchInput, 200);
+    }
     var productSearchInput = document.getElementById('productSearchInput');
     if (productSearchInput) {
         productSearchInput.addEventListener('input', function() {
             var desktopInp = document.getElementById('productSearchInputDesktop');
             if (desktopInp) desktopInp.value = this.value;
-            onSearchInput();
+            programarBusqueda();
         });
     }
     var productSearchInputDesktop = document.getElementById('productSearchInputDesktop');
@@ -2274,7 +2297,7 @@ function inicializarEventosFiltros() {
         productSearchInputDesktop.addEventListener('input', function() {
             var mobileInp = document.getElementById('productSearchInput');
             if (mobileInp) mobileInp.value = this.value;
-            onSearchInput();
+            programarBusqueda();
         });
     }
 }

@@ -9,7 +9,7 @@ update public.pedidos
 set
   estado = 'pagado',
   mp_status = 'processed',
-  mp_payment_id = coalesce(nullif(mp_payment_id, ''), '192991557081'),
+  mp_payment_id = coalesce(nullif(mp_payment_id, ''), null),
   updated_at = now()
 where folio = 'OBE-20261208-0006'
   and estado in ('cancelado', 'pendiente_pago', 'cotizado');

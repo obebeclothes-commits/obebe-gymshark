@@ -456,25 +456,8 @@
             if (!soloMayoreo && (d.lineasMayoreo || []).length) {
                 importarMayoreoSheetAlStore(null);
             }
-            if (!soloMayoreo && ObebeAdminData.limpiarOfertaSemanalYUnaVez) {
-                ObebeAdminData.limpiarOfertaSemanalYUnaVez().then(function (r) {
-                    if (r && r.aplicados > 0) {
-                        return ObebeAdminData.cargarTodo(true).then(function (fresh) {
-                            datosCache = fresh;
-                            if (vistaActual) renderModulo(vistaActual);
-                        });
-                    }
-                }).catch(function () { /* ignore */ });
-            } else if (!soloMayoreo && ObebeAdminData.revertirOfertaSemanalMenosDiezAutoUnaVez) {
-                ObebeAdminData.revertirOfertaSemanalMenosDiezAutoUnaVez().then(function (r) {
-                    if (r && r.aplicados > 0) {
-                        return ObebeAdminData.cargarTodo(true).then(function (fresh) {
-                            datosCache = fresh;
-                            if (vistaActual) renderModulo(vistaActual);
-                        });
-                    }
-                }).catch(function () { /* ignore */ });
-            }
+            /* No limpiar/revertir ofertas semanales al abrir admin: borraba la columna Y
+               en cualquier navegador sin la marca localStorage y quitaba las promos de la web. */
             return d;
         }).catch(function (err) {
             if (soloMayoreo) {
@@ -1635,6 +1618,24 @@
     }
 
     function initApp() {
+        var IDLE_MS = 45 * 60 * 1000;
+        var idleTimer = null;
+        var ultimoReset = 0;
+        function resetIdle() {
+            var ahora = Date.now();
+            if (ahora - ultimoReset < 30000 && idleTimer) return;
+            ultimoReset = ahora;
+            if (idleTimer) clearTimeout(idleTimer);
+            idleTimer = setTimeout(function () {
+                Promise.resolve(ObebeAdminAuth.cerrarSesion()).finally(function () {
+                    mostrarLogin();
+                });
+            }, IDLE_MS);
+        }
+        ['click', 'keydown', 'touchstart'].forEach(function (ev) {
+            document.addEventListener(ev, resetIdle, { passive: true });
+        });
+        resetIdle();
         ['adminLogoutBtn', 'adminLogoutBtnSidebar'].forEach(function (id) {
             var btn = document.getElementById(id);
             if (btn) btn.addEventListener('click', confirmarCerrarSesion);

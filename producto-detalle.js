@@ -51,6 +51,33 @@ window.iniciarDetalleProducto = function() {
         ? etiquetaVolverDesdeDetalle(params)
         : '← Volver a productos';
     document.title = producto.nombre + ' - Obebe GymShark Collection';
+    var descripcion = [producto.nombre, producto.talla ? ('Talla ' + producto.talla) : '', producto.color || '']
+        .filter(Boolean).join(' · ');
+    var canon = 'https://obebe.store/producto.html?id=' + encodeURIComponent(producto.id);
+    function upsertMeta(attr, key, content) {
+        var el = document.head.querySelector('meta[' + attr + '="' + key + '"]');
+        if (!el) {
+            el = document.createElement('meta');
+            el.setAttribute(attr, key);
+            document.head.appendChild(el);
+        }
+        el.setAttribute('content', content);
+    }
+    function upsertLink(rel, href) {
+        var el = document.head.querySelector('link[rel="' + rel + '"]');
+        if (!el) {
+            el = document.createElement('link');
+            el.rel = rel;
+            document.head.appendChild(el);
+        }
+        el.href = href;
+    }
+    upsertMeta('name', 'description', descripcion);
+    upsertLink('canonical', canon);
+    upsertMeta('property', 'og:title', producto.nombre + ' - Obebe Clothes');
+    upsertMeta('property', 'og:description', descripcion);
+    upsertMeta('property', 'og:url', canon);
+    upsertMeta('property', 'og:type', 'product');
 
     container.innerHTML = '';
     var backLink = document.createElement('a');
@@ -110,11 +137,22 @@ window.iniciarDetalleProducto = function() {
 
     var summary = document.createElement('div');
     summary.className = 'product-detail-summary';
-    summary.innerHTML = ''
-        + '<h1>' + producto.nombre + '</h1>'
-        + '<p class="product-size">Talla: ' + producto.talla + '</p>'
-        + (producto.color ? '<p class="product-color">Color: ' + producto.color + '</p>' : '')
-        + precioHtml;
+    var h1 = document.createElement('h1');
+    h1.textContent = producto.nombre || '';
+    var pTalla = document.createElement('p');
+    pTalla.className = 'product-size';
+    pTalla.textContent = 'Talla: ' + (producto.talla || '');
+    summary.appendChild(h1);
+    summary.appendChild(pTalla);
+    if (producto.color) {
+        var pColor = document.createElement('p');
+        pColor.className = 'product-color';
+        pColor.textContent = 'Color: ' + producto.color;
+        summary.appendChild(pColor);
+    }
+    var precioBox = document.createElement('div');
+    precioBox.innerHTML = precioHtml;
+    summary.appendChild(precioBox);
 
     var info = document.createElement('div');
     info.className = 'product-detail-info';

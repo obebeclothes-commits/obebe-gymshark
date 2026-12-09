@@ -36,13 +36,15 @@
                     w.refrescarTiendaTrasSyncStock();
                 }
             })
-            .catch(function() {})
+            .catch(function (err) {
+                if (window.console && console.warn) console.warn('inventario', err && err.message ? err.message : err);
+            })
             .finally(dispararScriptsReady);
     }
 
     cargarExtra('obebe-data-config.js', function() {
         cargarExtra('inventario-columnas.js', function() {
-            cargarExtra('stock-sheet.js?v=20261208a', arrancarInventarioYTienda);
+            cargarExtra('stock-sheet.js?v=20261209a', arrancarInventarioYTienda);
         });
     });
     cargarExtra('mercadolibre-web.js', function() {

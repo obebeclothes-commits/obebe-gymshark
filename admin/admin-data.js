@@ -554,13 +554,28 @@
             .replace(/í/g, 'i');
     }
 
-    function parsePrecioOfertaSemanalCelda(valor) {
+    function parsePctOfertaSemanalCelda(valor) {
+        var t = String(valor || '').trim();
+        if (!/%/.test(t)) return 0;
+        var n = parseFloat(t.replace(/%/g, '').replace(',', '.').trim());
+        if (isNaN(n) || n <= 0 || n >= 100) return 0;
+        return Math.round(n * 100) / 100;
+    }
+
+    function parsePrecioOfertaSemanalCelda(valor, precioRetail) {
+        var pct = parsePctOfertaSemanalCelda(valor);
+        var retail = Number(precioRetail) || 0;
+        if (pct > 0 && retail > 0) {
+            return Math.round(retail * (1 - pct / 100) * 100) / 100;
+        }
+        if (/%/.test(String(valor || ''))) return 0;
         var precio = parseNum(valor);
         if (precio > 0) return precio;
         return 0;
     }
 
     function celdaIndicaOfertaSemanal(valor) {
+        if (parsePctOfertaSemanalCelda(valor) > 0) return true;
         if (parsePrecioOfertaSemanalCelda(valor) > 0) return true;
         var clave = normTextoOfertaSemanal(valor);
         if (!clave) return false;
@@ -570,9 +585,15 @@
 
     function precioOfertaSemanalFila(f) {
         if (!f) return 0;
+        var retail = f.precio || 0;
         var sheet = f.precioOfertaSemanal != null ? parseNum(f.precioOfertaSemanal) : 0;
         if (sheet > 0) return Math.round(sheet * 100) / 100;
-        var retail = f.precio || 0;
+        if (f.celdas) {
+            var idx = idxInventario();
+            var col = idx.ofertaSemanal != null ? idx.ofertaSemanal : 24;
+            var fromCell = parsePrecioOfertaSemanalCelda(f.celdas[col], retail);
+            if (fromCell > 0) return fromCell;
+        }
         if (f.ofertaSemanal && retail > 0) {
             return Math.round(retail * FACTOR_PRECIO_OFERTA_SEMANAL * 100) / 100;
         }
@@ -1833,8 +1854,11 @@
         var precio = parseNum(celdas[idxInv.precio != null ? idxInv.precio : IDX.precio]);
         var iOferta = idxInv.ofertaSemanal != null ? idxInv.ofertaSemanal : 24;
         var rawOferta = celdas[iOferta];
-        var precioOfertaSemanal = parsePrecioOfertaSemanalCelda(rawOferta);
+        var precioOfertaSemanal = parsePrecioOfertaSemanalCelda(rawOferta, precio);
         var ofertaSemanal = celdaIndicaOfertaSemanal(rawOferta);
+        if (ofertaSemanal && precioOfertaSemanal <= 0 && precio > 0) {
+            precioOfertaSemanal = Math.round(precio * FACTOR_PRECIO_OFERTA_SEMANAL * 100) / 100;
+        }
         var iTotal = idxInv.total != null ? idxInv.total : 8;
         var valorLinea = parseNum(celdas[iTotal]);
         if (!valorLinea && precio > 0 && stock > 0) valorLinea = precio * stock;
@@ -4720,37 +4744,12 @@
     }
 
     function limpiarOfertaSemanalYUnaVez() {
-        var ya;
+        /* Desactivado: el one-shot borraba toda la columna Y al abrir admin
+           (una vez por navegador) y dejaba la web sin ofertas. */
         try {
-            ya = localStorage.getItem(KEY_LIMPIAR_OFERTA_SEMANAL_Y);
-        } catch (e) { ya = null; }
-        if (ya) return Promise.resolve({ ok: true, omitido: true });
-        var filas = estado.filas || [];
-        if (!filas.length) return Promise.resolve({ ok: true, aplazado: true });
-        var res = construirLimpiarOfertaSemanalY(filas);
-        function marcarHecho() {
-            try {
-                localStorage.setItem(KEY_LIMPIAR_OFERTA_SEMANAL_Y, String(Date.now()));
-            } catch (e) { /* ignore */ }
-        }
-        if (!res.updates.length) {
-            marcarHecho();
-            return Promise.resolve({ ok: true, aplicados: 0 });
-        }
-        /* silent: no overlay «Procesando…»; si CORS falla, marcar igual para no reintentar en bucle. */
-        return updateCellsEnChunks(res.updates, 40, { silent: true }).then(function () {
-            return cargarInventario(true);
-        }).then(function () {
-            marcarHecho();
-            return { ok: true, aplicados: res.aplicados };
-        }).catch(function (err) {
-            marcarHecho();
-            if (global.ObebeAdminDialog && ObebeAdminDialog.forzarOcultarOcupado) {
-                ObebeAdminDialog.forzarOcultarOcupado();
-            }
-            console.warn('[admin-data] limpiar oferta semanal Y', err);
-            return { ok: false, error: (err && err.message) || String(err), aplicados: 0 };
-        });
+            localStorage.setItem(KEY_LIMPIAR_OFERTA_SEMANAL_Y, 'disabled');
+        } catch (e) { /* ignore */ }
+        return Promise.resolve({ ok: true, omitido: true, desactivado: true });
     }
 
     /** Baja stock M/L COLLEGIATE TECH HOODIE (mayoreo, sin registrar venta). Una sola vez por navegador. */

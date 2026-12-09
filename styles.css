@@ -3954,6 +3954,11 @@ footer {
     color: #E4405F;
 }
 
+.footer-social-link.tiktok:hover {
+    background: rgba(0, 0, 0, 0.12);
+    color: #111;
+}
+
 .footer-social-link.whatsapp:hover {
     background: rgba(37, 211, 102, 0.2);
     color: #25D366;
@@ -5044,12 +5049,12 @@ body.mobile-menu-open .header-left .desktop-nav button {
         pointer-events: none;
     }
 
-    header > .page-home-mobile-nav .home-menu-img-label-line--promo {
+    header > .page-home-mobile-nav .home-menu-img-label-line--atletas {
         font-family: "Bebas Neue", "Arial Narrow", sans-serif;
-        font-size: clamp(1.25rem, 4.8vw, 1.55rem);
+        font-size: clamp(1.2rem, 4.6vw, 1.5rem);
         font-weight: 400;
         letter-spacing: 0.05em;
-        line-height: 1.05;
+        line-height: 1.08;
         text-transform: uppercase;
         color: #ffffff;
         text-shadow:
@@ -5057,20 +5062,6 @@ body.mobile-menu-open .header-left .desktop-nav button {
             0 0 12px rgba(94, 184, 255, 0.75),
             0 2px 0 rgba(30, 100, 180, 0.95),
             0 4px 16px rgba(0, 0, 0, 0.88);
-    }
-
-    header > .page-home-mobile-nav .home-menu-img-label-line--fechas {
-        font-size: clamp(0.72rem, 2.9vw, 0.82rem);
-        font-weight: 800;
-        letter-spacing: 0.03em;
-        line-height: 1.15;
-        text-transform: uppercase;
-        color: #fff8fc;
-        text-shadow:
-            0 0 18px rgba(255, 105, 180, 0.95),
-            0 0 10px rgba(255, 60, 160, 0.85),
-            0 2px 0 rgba(90, 20, 55, 0.9),
-            0 3px 12px rgba(0, 0, 0, 0.85);
     }
 
     header > .page-home-mobile-nav .home-menu-img-label-line--mayoreo {

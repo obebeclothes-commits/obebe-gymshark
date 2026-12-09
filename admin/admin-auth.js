@@ -91,8 +91,21 @@
             });
     }
 
+    function limpiarCacheLocal() {
+        try {
+            var borrar = [];
+            var i;
+            for (i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (k && k.indexOf('obebe_') === 0 && k !== 'obebe_admin_theme') borrar.push(k);
+            }
+            borrar.forEach(function (k) { localStorage.removeItem(k); });
+        } catch (e) { /* el navegador puede bloquear storage */ }
+    }
+
     function cerrarSesion() {
         _cachedUser = null;
+        limpiarCacheLocal();
         try {
             return getClient().auth.signOut().then(function () { return true; });
         } catch (e) {

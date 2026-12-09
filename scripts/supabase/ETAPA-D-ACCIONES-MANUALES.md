@@ -22,7 +22,7 @@ select public.siguiente_folio_pedido() as folio_ejemplo;
 ## 2. Config de envío (origen + pesos)
 
 Ya está en el repo: `obebe-checkout-shipping-config.js`  
-(remitente Daniel Rodriguez Flores, CP 76000 Centro Querétaro, pesos por tipo, mayoreo ≥20/≥50).
+(remitente en secrets SHIP_FROM_*, CP 76000 Centro Querétaro, pesos por tipo, mayoreo ≥20/≥50).
 
 En la Etapa E (`shipping-quote`) esa config se leerá desde el backend / blob.
 

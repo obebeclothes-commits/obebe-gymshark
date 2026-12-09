@@ -20,9 +20,9 @@ Estas ya estuvieron en JS público. Trátalas como filtradas:
 
 | Qué | Dónde estaba | Qué hacer |
 |-----|--------------|-----------|
-| Contraseña cuenta OBEBE (`OBebeClothes.1`) | `admin/admin-auth.js` | Dejar de usarla. Crear usuario Auth con **contraseña nueva**. |
-| Contraseña cuenta NATY (`mayoreo9`) | `admin/admin-auth.js` | Igual: contraseña nueva en Auth. |
-| `ADMIN_SECRET` / `inventarioSecret` (`OBebeClotes.1`) | `admin-config.js`, fallback en Edge Function, docs | **Eliminar** el secret en Supabase si existe. Ya no se usa. |
+| Contraseña de la cuenta de administrador | `admin/admin-auth.js` (ya retirada) | Dejar de usarla. Crear usuario Auth con **contraseña nueva**. |
+| Contraseña de la cuenta de mayoreo | `admin/admin-auth.js` (ya retirada) | Igual: contraseña nueva en Auth. |
+| `ADMIN_SECRET` / `inventarioSecret` | `admin-config.js`, scripts y docs (ya retirado) | **Eliminar** el secret en Supabase si existe. Ya no se usa. |
 | Publishable / anon key | `admin-config.js`, `obebe-data-config.js` | Es pública por diseño. Opcional rotarla en Dashboard → API si quieres higiene extra. |
 | `service_role` | No estaba en el frontend (correcto) | No la publiques. No hace falta rotarla salvo que la hayas compartido. |
 
@@ -71,4 +71,4 @@ Despliega GitHub Pages (push a `main` o el workflow habitual) **después** de qu
 4. Login NATY → solo mayoreo.
 5. Sin sesión: `POST admin-api` con `action=getVentas` → 401.
 6. Con JWT admin: `getInventario` → filas con costos (solo panel).
-7. Buscar en el HTML/JS publicado: no debe aparecer `OBebeClothes.1`, `mayoreo9` ni `OBebeClotes.1`.
+7. Buscar en el HTML/JS publicado: no deben aparecer las contraseñas viejas ni el secreto del Apps Script.

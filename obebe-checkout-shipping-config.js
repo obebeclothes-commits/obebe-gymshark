@@ -7,17 +7,11 @@
     'use strict';
 
     var ORIGEN = {
-        calle: 'Priv. del 57',
-        numero: '13',
         codigoPostal: '76000',
         colonia: 'Centro',
         municipio: 'Querétaro',
         estado: 'Querétaro',
-        pais: 'MX',
-        nombreRemitente: 'Daniel Rodriguez Flores',
-        empresa: 'Obebe Clothes',
-        telefono: '4462207365',
-        correo: 'obebeclothes@gmail.com'
+        pais: 'MX'
     };
 
     /**

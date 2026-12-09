@@ -159,7 +159,14 @@ async function getMe(auth: AuthOk) {
   return { ok: true, user: profileToSessionUser(auth.profile) };
 }
 
-async function getInventario() {
+const CELDAS_PRIVADAS = new Set([11, 12, 13, 14, 18, 25, 26, 27]);
+
+function celdasParaRol(celdas: unknown, role: AdminRole): unknown {
+  if (role !== "mayoreo_cliente" || !Array.isArray(celdas)) return celdas;
+  return celdas.map((valor, i) => (CELDAS_PRIVADAS.has(i) ? "" : valor));
+}
+
+async function getInventario(role: AdminRole) {
   const sb = adminClient();
   const { data, error } = await sb
     .from("inventario_filas")
@@ -167,7 +174,11 @@ async function getInventario() {
     .order("id", { ascending: true })
     .limit(5000);
   if (error) throw error;
-  return { ok: true, rows: data || [] };
+  const rows = (data || []).map((row) => ({
+    ...row,
+    celdas: celdasParaRol(row.celdas, role),
+  }));
+  return { ok: true, rows };
 }
 
 /** Acciones permitidas para mayoreo_cliente (el resto exige admin). */
@@ -1316,6 +1327,7 @@ async function getPedidosOnline(body: Record<string, unknown>) {
     .select(
       "id,folio,estado,mp_status,mp_order_id,inventario_descontado,total_centavos,cliente_nombre,cliente_email,cliente_telefono,dest_cp,dest_municipio,dest_estado,paqueteria,servicio_envio,created_at,updated_at",
     )
+    .is("eliminado_en", null)
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
@@ -1335,13 +1347,37 @@ async function getPedidosOnline(body: Record<string, unknown>) {
     }
     const { data: items, error: iErr } = await sb
       .from("pedido_items")
-      .select("pedido_id,nombre,cantidad,talla,color,precio_unitario_centavos")
+      .select("pedido_id,inventario_fila_id,nombre,cantidad,talla,color,precio_unitario_centavos")
       .in("pedido_id", ids);
     if (iErr) throw iErr;
+    const invIds = Array.from(
+      new Set(
+        (items || [])
+          .map((it) => Number(it.inventario_fila_id) || 0)
+          .filter((n) => n > 0),
+      ),
+    );
+    const refByInvId = new Map<number, string>();
+    if (invIds.length) {
+      const { data: filas, error: fErr } = await sb
+        .from("inventario_filas")
+        .select("id,celdas")
+        .in("id", invIds);
+      if (fErr) throw fErr;
+      for (const f of filas || []) {
+        const celdas = Array.isArray(f.celdas) ? f.celdas as unknown[] : [];
+        const ref = String(celdas[0] ?? "").trim();
+        if (ref) refByInvId.set(Number(f.id), ref);
+      }
+    }
     for (const it of items || []) {
       const pid = Number(it.pedido_id);
       const arr = itemsByPedido.get(pid) || [];
-      arr.push(it as Record<string, unknown>);
+      const invId = Number(it.inventario_fila_id) || 0;
+      arr.push({
+        ...(it as Record<string, unknown>),
+        ref: invId ? (refByInvId.get(invId) || "") : "",
+      });
       itemsByPedido.set(pid, arr);
     }
   }
@@ -1380,6 +1416,8 @@ async function getPedidosOnline(body: Record<string, unknown>) {
         talla: it.talla || "",
         color: it.color || "",
         precioCentavos: Number(it.precio_unitario_centavos) || 0,
+        ref: String(it.ref || "").trim(),
+        inventarioFilaId: Number(it.inventario_fila_id) || 0,
       })),
     };
   });
@@ -1431,6 +1469,45 @@ async function confirmPedidoOnline(body: Record<string, unknown>) {
     status: res.status,
     result: data,
     error: data?.error || (!res.ok ? `HTTP ${res.status}` : undefined),
+  };
+}
+
+async function deletePedidoOnline(body: Record<string, unknown>, session: AuthOk) {
+  const folio = String(body.folio || "").trim();
+  if (!folio) return { ok: false, error: "Falta folio" };
+  const sb = adminClient();
+  const { data: pedido, error } = await sb
+    .from("pedidos")
+    .select("id,folio,estado,inventario_descontado")
+    .eq("folio", folio)
+    .maybeSingle();
+  if (error) throw error;
+  if (!pedido) return { ok: false, error: "Pedido no encontrado" };
+
+  const estado = String(pedido.estado || "");
+  if (estado === "pagado" || estado === "enviado" || estado === "entregado") {
+    return { ok: false, error: "No se oculta un pedido ya pagado. Si hubo reembolso, se registra desde el pago." };
+  }
+
+  const patch: Record<string, unknown> = {
+    eliminado_en: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  if (estado === "pendiente_pago") {
+    patch.estado = "cancelado";
+    patch.mp_status = "oculto_admin";
+  }
+  const { error: delErr } = await sb
+    .from("pedidos")
+    .update(patch)
+    .eq("id", pedido.id)
+    .is("eliminado_en", null);
+  if (delErr) throw delErr;
+  return {
+    ok: true,
+    folio,
+    stockRestaurado: 0,
+    estadoAnterior: estado,
   };
 }
 
@@ -1499,7 +1576,7 @@ Deno.serve(async (req) => {
       });
     }
     if (action === "getMe") return json(req, await getMe(session));
-    if (action === "getInventario") return json(req, await getInventario());
+    if (action === "getInventario") return json(req, await getInventario(session.profile.role));
 
     if (action === "getVentas") return json(req, await getVentas());
     if (action === "getGastos") return json(req, await getGastos());
@@ -1567,6 +1644,9 @@ Deno.serve(async (req) => {
     }
     if (action === "confirmPedidoOnline") {
       return json(req, await confirmPedidoOnline(body));
+    }
+    if (action === "deletePedidoOnline") {
+      return json(req, await deletePedidoOnline(body, session));
     }
 
     return json(req, { ok: false, error: "Acción desconocida" }, 400);

@@ -28,11 +28,12 @@ jobs:
       - name: Prepare site artifact
         run: |
           mkdir -p _site
-          cp -r *.html *.js *.css *.json CNAME .nojekyll _site/ 2>/dev/null || true
+          cp -r *.html *.js *.css *.json CNAME .nojekyll robots.txt sitemap.xml _site/ 2>/dev/null || true
           cp -r *.jpeg *.jpg *.png *.webp *.avif *.gif *.svg _site/ 2>/dev/null || true
           for dir in hombre mujer hero secciones colecciones admin compras; do
             if [ -d "$dir" ]; then cp -a "$dir" _site/; fi
           done
+          rm -f _site/diag.html _site/test.html _site/mercadolibre-callback.html _site/movil.html _site/mercadolibre-listings.json
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

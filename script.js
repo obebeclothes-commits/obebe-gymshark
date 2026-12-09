@@ -369,11 +369,18 @@ function renderizarCarruselHombre(categoria = 'Hombre', mostrarTodos = false) {
         var precioHtml = typeof htmlPrecioListadoProducto === 'function'
             ? htmlPrecioListadoProducto(producto, { sinBadgeOferta: true })
             : ('<p class="product-price">$' + formatearPrecio(typeof precioVigenteProducto === 'function' ? precioVigenteProducto(producto) : producto.precio) + '</p>');
+        function escTarjeta(s) {
+            return String(s == null ? '' : s)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
         info.innerHTML = `
-            <h3 class="product-name">${producto.nombre}</h3>
-            <p class="product-size">Talla: ${producto.talla}</p>
+            <h3 class="product-name">${escTarjeta(producto.nombre)}</h3>
+            <p class="product-size">Talla: ${escTarjeta(producto.talla)}</p>
             ${precioHtml}
-            <button type="button" class="${btnClase}" data-product-id="${producto.id}" ${agotado ? ' disabled' : ''}>${btnTexto}</button>
+            <button type="button" class="${btnClase}" data-product-id="${escTarjeta(producto.id)}" ${agotado ? ' disabled' : ''}>${btnTexto}</button>
         `;
 
         card.appendChild(info);
@@ -1741,6 +1748,10 @@ function aplicarFiltroGeneroMenuMovil(nuevoGenero) {
         img1.alt = genero === 'Mujer' ? 'Ver todo Mujer' : 'Ver todo Hombre';
         img1.classList.remove('home-menu-thumb--pos-hombre', 'home-menu-thumb--pos-mujer');
         img1.classList.add(genero === 'Mujer' ? 'home-menu-thumb--pos-mujer' : 'home-menu-thumb--pos-hombre');
+    }
+    var labelImg1 = document.getElementById('homeMenuImg1Label');
+    if (labelImg1) {
+        labelImg1.textContent = genero === 'Mujer' ? 'PARA NUESTRAS ATLETAS' : 'PARA NUESTROS ATLETAS';
     }
     if (img2) {
         img2.alt = 'Mayoreo hasta 40% off';
