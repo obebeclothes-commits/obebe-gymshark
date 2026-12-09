@@ -2630,6 +2630,15 @@ function arrancarIndexPagina() {
                 else if (typeof enviarMensajeWhatsApp === 'function') enviarMensajeWhatsApp();
             });
         }
+        var cartWaBtn = document.getElementById('cartWhatsAppBtn');
+        if (cartWaBtn && !cartWaBtn.dataset.waBound && typeof enviarMensajeWhatsApp === 'function') {
+            cartWaBtn.dataset.waBound = '1';
+            cartWaBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                enviarMensajeWhatsApp();
+            });
+        }
         if (typeof actualizarBadgeCarrito === 'function') {
             actualizarBadgeCarrito();
         }

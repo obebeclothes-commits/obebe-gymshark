@@ -368,22 +368,7 @@ header .logo-link {
 }
 
 .clear-cart-btn {
-    width: 100%;
-    padding: 0.75rem;
-    background: #666;
-    color: white;
-    border: none;
-    border-radius: 5px;
-    font-weight: 600;
-    font-size: 0.9rem;
-    cursor: pointer;
-    margin-bottom: 0.75rem;
-    transition: background 0.3s;
-    flex-shrink: 0;
-}
-
-.clear-cart-btn:hover {
-    background: #444;
+    display: none !important;
 }
 
 .checkout-btn {
@@ -398,10 +383,110 @@ header .logo-link {
     cursor: pointer;
     transition: background 0.3s;
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+}
+
+.checkout-btn .checkout-bag-icon {
+    width: 1.15rem;
+    height: 1.15rem;
+    flex-shrink: 0;
 }
 
 .checkout-btn:hover {
     background: #2d2d2d;
+}
+
+.cart-wa-btn {
+    height: 22px;
+    width: 22px;
+    min-width: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 3px;
+    background: #25D366;
+    color: #fff;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.cart-wa-btn svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+}
+
+.cart-wa-btn:hover {
+    background: #1ebe57;
+}
+
+.cart-payment-methods {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    flex-wrap: nowrap;
+    margin-top: 0.75rem;
+    padding: 0.15rem 0 0.35rem;
+    flex-shrink: 0;
+}
+
+.cart-payment-methods .pay-card {
+    height: 22px;
+    min-width: 34px;
+    padding: 0 0.4rem;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    line-height: 1;
+    font-family: Arial, Helvetica, sans-serif;
+    box-sizing: border-box;
+    border: 1px solid transparent;
+}
+
+.cart-payment-methods .pay-card svg {
+    width: 28px;
+    height: 18px;
+    display: block;
+}
+
+.cart-payment-methods .pay-visa {
+    background: #1a1f71;
+    color: #fff;
+    font-style: italic;
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+}
+
+.cart-payment-methods .pay-mc {
+    background: #252525;
+    padding: 0 0.28rem;
+}
+
+.cart-payment-methods .pay-amex {
+    background: #2e77bc;
+    color: #fff;
+}
+
+.cart-payment-methods .pay-carnet {
+    background: #fff;
+    color: #e31c23;
+    border-color: #d8d8d8;
+}
+
+.cart-payment-methods .pay-mp {
+    background: #009ee3;
+    color: #fff;
 }
 
 .desktop-nav {
@@ -3936,10 +4021,61 @@ footer {
     flex-shrink: 0;
 }
 
+.footer-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid rgba(0, 0, 0, 0.12);
+    margin-bottom: 1rem;
+}
+
+.footer-legal {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.55rem 1.1rem;
+    max-width: 720px;
+}
+
+.footer-legal a {
+    color: #1a1a1a;
+    text-decoration: none;
+    font-size: 0.82rem;
+    font-weight: 600;
+    opacity: 0.82;
+}
+
+.footer-legal a:hover {
+    opacity: 1;
+    text-decoration: underline;
+}
+
+.footer-payments {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.footer-payments-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: rgba(0, 0, 0, 0.55);
+}
+
+.footer-payment-methods {
+    margin-top: 0;
+    padding: 0;
+}
+
 .footer-bottom {
     text-align: center;
-    padding-top: 1.5rem;
-    border-top: 1px solid rgba(0, 0, 0, 0.12);
+    padding-top: 0.75rem;
+    border-top: 0;
     color: rgba(0, 0, 0, 0.65);
     font-size: 0.85rem;
 }
@@ -4544,8 +4680,22 @@ footer {
         font-size: 0.85rem;
     }
 
-    .footer-bottom {
+    .footer-meta {
+        gap: 0.85rem;
+        margin-bottom: 0.75rem;
         padding-top: 1rem;
+    }
+
+    .footer-legal {
+        gap: 0.45rem 0.85rem;
+    }
+
+    .footer-legal a {
+        font-size: 0.75rem;
+    }
+
+    .footer-bottom {
+        padding-top: 0.5rem;
         font-size: 0.75rem;
     }
 }

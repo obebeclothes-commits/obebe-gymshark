@@ -1,11 +1,11 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Checkout — Obebe Clothes</title>
     <meta name="robots" content="noindex">
-    <link rel="stylesheet" href="styles.css?v=20261205e">
+    <link rel="stylesheet" href="styles.css?v=20261208wa2">
     <style>
         .checkout-page {
             max-width: 920px;
@@ -19,6 +19,11 @@
             color: var(--primary-color);
             font-weight: 700;
         }
+        @media (max-width: 799px) {
+            .checkout-page .checkout-brand {
+                display: none;
+            }
+        }
         .checkout-lead {
             color: #666;
             margin: 0 0 1.75rem;
@@ -27,6 +32,35 @@
         header {
             box-shadow: none !important;
             border-bottom: none !important;
+        }
+        header .container {
+            display: flex !important;
+            grid-template-columns: none !important;
+            justify-content: space-between;
+            align-items: center;
+            min-height: 52px;
+        }
+        .checkout-header-spacer {
+            display: inline-block;
+            padding: 0.45rem 0.9rem;
+            font-size: 0.85rem;
+            font-weight: 600;
+            line-height: 1.2;
+            visibility: hidden;
+            pointer-events: none;
+            user-select: none;
+        }
+        .checkout-panel-form {
+            align-self: start;
+        }
+        @media (min-width: 800px) {
+            .checkout-panel-order {
+                position: sticky;
+                top: 5.5rem;
+                align-self: start;
+                max-height: calc(100vh - 6.5rem);
+                overflow: auto;
+            }
         }
         header .logo a,
         header .logo a:link,
@@ -70,10 +104,66 @@
         }
         @media (min-width: 800px) {
             .checkout-grid {
-                grid-template-columns: 1.1fr 0.9fr;
+                grid-template-columns: 1.15fr 0.95fr;
                 align-items: start;
             }
+            .checkout-panel-order {
+                order: 2;
+            }
+            .checkout-panel-form {
+                order: 1;
+            }
         }
+        .checkout-skeleton {
+            display: grid;
+            gap: 1.75rem;
+        }
+        @media (min-width: 800px) {
+            .checkout-skeleton {
+                grid-template-columns: 1.15fr 0.95fr;
+            }
+            .checkout-sk-order { order: 2; }
+            .checkout-sk-form { order: 1; }
+        }
+        .checkout-sk-block {
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 1rem;
+            background: #fff;
+        }
+        .checkout-sk-line,
+        .checkout-sk-bar {
+            border-radius: 4px;
+            background: linear-gradient(90deg, #eee 25%, #f5f5f5 37%, #eee 63%);
+            background-size: 400% 100%;
+            animation: checkoutSkShine 1.2s ease-in-out infinite;
+        }
+        .checkout-sk-title {
+            height: 1rem;
+            width: 40%;
+            margin-bottom: 1rem;
+        }
+        .checkout-sk-line {
+            height: 64px;
+            margin-bottom: 0.75rem;
+        }
+        .checkout-sk-bar {
+            height: 0.85rem;
+            margin-bottom: 0.65rem;
+        }
+        .checkout-sk-bar.w40 { width: 40%; }
+        .checkout-sk-bar.w60 { width: 60%; }
+        .checkout-sk-bar.w80 { width: 80%; }
+        .checkout-sk-bar.w100 { width: 100%; }
+        .checkout-sk-btn {
+            height: 2.75rem;
+            margin-top: 0.75rem;
+        }
+        @keyframes checkoutSkShine {
+            0% { background-position: 100% 0; }
+            100% { background-position: 0 0; }
+        }
+        body.checkout-ready .checkout-skeleton { display: none; }
         .checkout-panel h2 {
             font-size: 1.05rem;
             margin: 0 0 1rem;
@@ -129,6 +219,10 @@
             color: #777;
         }
         .checkout-form {
+            display: grid;
+            gap: 0.75rem;
+        }
+        #checkoutShipBlock {
             display: grid;
             gap: 0.75rem;
         }
@@ -253,22 +347,198 @@
             font-size: 0.8rem;
             color: #888;
         }
+        .checkout-terms-row {
+            margin-top: 0.85rem;
+            text-align: center;
+        }
+        .checkout-terms-btn {
+            background: none;
+            border: none;
+            padding: 0;
+            color: #555;
+            font: inherit;
+            font-size: 0.85rem;
+            text-decoration: underline;
+            cursor: pointer;
+        }
+        .checkout-terms-btn:hover { color: #1a1a1a; }
+        .checkout-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 4000;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+        .checkout-modal.is-open { display: flex; }
+        .checkout-modal-backdrop {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.45);
+        }
+        .checkout-modal-card {
+            position: relative;
+            z-index: 1;
+            width: min(560px, 100%);
+            max-height: min(80vh, 720px);
+            overflow: auto;
+            background: #fff;
+            border-radius: 8px;
+            padding: 1.25rem 1.35rem 1.5rem;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
+        }
+        .checkout-modal-card h2 {
+            margin: 0 1.5rem 0.75rem 0;
+            font-size: 1.15rem;
+        }
+        .checkout-modal-card h3 {
+            margin: 1.15rem 0 0.4rem;
+            font-size: 0.95rem;
+        }
+        .checkout-modal-card p,
+        .checkout-modal-card li {
+            margin: 0 0 0.55rem;
+            font-size: 0.88rem;
+            line-height: 1.45;
+            color: #444;
+        }
+        .checkout-modal-card ul {
+            margin: 0 0 0.75rem;
+            padding-left: 1.15rem;
+        }
+        .checkout-modal-close {
+            position: absolute;
+            top: 0.65rem;
+            right: 0.75rem;
+            border: none;
+            background: transparent;
+            font-size: 1.5rem;
+            line-height: 1;
+            cursor: pointer;
+            color: #666;
+        }
+        .checkout-policy-tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.35rem;
+            margin: 0 0 1rem;
+            padding: 0.25rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            background: #f7f7f7;
+        }
+        .checkout-policy-tab {
+            flex: 1 1 auto;
+            border: none;
+            background: transparent;
+            border-radius: 6px;
+            padding: 0.5rem 0.65rem;
+            font: inherit;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #555;
+            cursor: pointer;
+        }
+        .checkout-policy-tab.is-active {
+            background: #fff;
+            color: #1a1a1a;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+        }
+        .checkout-policy-select-wrap {
+            display: none;
+            margin: 0 0 1rem;
+        }
+        .checkout-policy-select {
+            width: 100%;
+            padding: 0.7rem 0.8rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font: inherit;
+            font-size: 0.95rem;
+            font-weight: 600;
+            background: #fff;
+            color: #1a1a1a;
+        }
+        @media (max-width: 799px) {
+            .checkout-policy-tabs { display: none; }
+            .checkout-policy-select-wrap { display: block; }
+        }
+        .checkout-policy-panel[hidden] { display: none !important; }
+        .checkout-order-pay {
+            margin-top: 1rem;
+            display: grid;
+            gap: 0.65rem;
+        }
+        .checkout-order-pay .checkout-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .checkout-mobile-summary {
+            display: none;
+            margin: 0 0 1.25rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            background: #fff;
+            overflow: hidden;
+        }
+        .checkout-mobile-summary > summary {
+            list-style: none;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.9rem 1rem;
+            cursor: pointer;
+            font-weight: 700;
+            color: #1a1a1a;
+            user-select: none;
+        }
+        .checkout-mobile-summary > summary::-webkit-details-marker { display: none; }
+        .checkout-mobile-summary > summary::after {
+            content: '';
+            width: 0.45rem;
+            height: 0.45rem;
+            border-right: 2px solid #666;
+            border-bottom: 2px solid #666;
+            transform: rotate(45deg);
+            transition: transform 0.15s ease;
+            flex-shrink: 0;
+            margin-left: auto;
+        }
+        .checkout-mobile-summary[open] > summary::after {
+            transform: rotate(-135deg);
+            margin-top: 0.25rem;
+        }
+        .checkout-mobile-summary-label {
+            flex: 1;
+            font-size: 0.95rem;
+        }
+        .checkout-mobile-summary-total {
+            font-size: 0.95rem;
+            white-space: nowrap;
+        }
+        .checkout-mobile-summary-body {
+            padding: 0 1rem 1rem;
+            border-top: 1px solid rgba(0,0,0,0.08);
+        }
+        .checkout-mobile-summary-body .checkout-totals {
+            margin-top: 0.75rem;
+        }
+        @media (max-width: 799px) {
+            .checkout-mobile-summary {
+                display: block;
+            }
+        }
     </style>
 </head>
 <body>
-    <div class="promo-bar">
-        <div class="promo-container">
-            <div class="promo-messages">
-                <div class="promo-message active">Envíos a todo México</div>
-            </div>
-        </div>
-    </div>
     <header>
         <div class="container">
             <div class="logo">
                 <a class="logo-link" href="index.html"><h1>OBEBE</h1></a>
             </div>
-            <a href="productos.html" class="checkout-btn-secondary" style="padding:0.45rem 0.9rem;font-size:0.85rem;">Seguir comprando</a>
+            <span class="checkout-header-spacer" aria-hidden="true">Seguir comprando</span>
         </div>
     </header>
 
@@ -276,109 +546,248 @@
         <p class="checkout-brand">OBEBE CLOTHES</p>
         <p class="checkout-lead">Revisa tu pedido, indica el destino y cotiza el envío.</p>
 
+        <details class="checkout-mobile-summary" id="checkoutMobileSummary">
+            <summary>
+                <span class="checkout-mobile-summary-label">Resumen del pedido</span>
+                <span class="checkout-mobile-summary-total" id="checkoutMobileSummaryTotal">$0.00</span>
+            </summary>
+            <div class="checkout-mobile-summary-body">
+                <div id="checkoutMobileSummaryItems"></div>
+                <div class="checkout-totals">
+                    <div class="checkout-totals-row"><span>Subtotal</span><span id="checkoutMobileSubtotal">$0.00</span></div>
+                    <div class="checkout-totals-row"><span>Envío</span><span id="checkoutMobileShipping">—</span></div>
+                    <div class="checkout-totals-row is-grand"><span>Total</span><span id="checkoutMobileGrand">$0.00</span></div>
+                </div>
+            </div>
+        </details>
+
+        <div id="checkoutSkeleton" class="checkout-skeleton" aria-hidden="true">
+            <div class="checkout-sk-block checkout-sk-form">
+                <div class="checkout-sk-bar checkout-sk-title"></div>
+                <div class="checkout-sk-bar w100"></div>
+                <div class="checkout-sk-bar w80"></div>
+                <div class="checkout-sk-bar w60"></div>
+                <div class="checkout-sk-bar w100"></div>
+                <div class="checkout-sk-bar w40"></div>
+                <div class="checkout-sk-bar checkout-sk-btn w100"></div>
+            </div>
+            <div class="checkout-sk-block checkout-sk-order">
+                <div class="checkout-sk-bar checkout-sk-title"></div>
+                <div class="checkout-sk-line"></div>
+                <div class="checkout-sk-line"></div>
+                <div class="checkout-sk-bar w60"></div>
+                <div class="checkout-sk-bar w40"></div>
+            </div>
+        </div>
+
         <div id="checkoutEmpty" class="checkout-empty" hidden>
             <p>Tu carrito está vacío o los productos aún no tienen inventario vinculado.</p>
             <p><a href="productos.html" id="checkoutBackShop">Volver a la tienda</a></p>
         </div>
 
         <div id="checkoutMain" class="checkout-grid" hidden>
-            <section class="checkout-panel">
+            <section class="checkout-panel checkout-panel-form">
+                <h2>Destino</h2>
+                <form id="checkoutDestinoForm" class="checkout-form" novalidate>
+                    <label>Nombre completo
+                        <input id="destNombre" name="nombre" type="text" autocomplete="name" required maxlength="30">
+                    </label>
+                    <div class="checkout-form-row">
+                        <label>Teléfono *
+                            <input id="destTelefono" name="telefono" type="tel" autocomplete="tel" inputmode="numeric" maxlength="10" pattern="\d{10}" placeholder="10 dígitos" required>
+                        </label>
+                        <label>Correo *
+                            <input id="destEmail" name="email" type="email" autocomplete="email" maxlength="80" required>
+                        </label>
+                    </div>
+                    <div id="checkoutShipBlock">
+                        <div class="checkout-form-row">
+                            <label>Calle
+                                <input id="destCalle" name="calle" type="text" autocomplete="address-line1" maxlength="45">
+                            </label>
+                            <label>Número
+                                <input id="destNumero" name="numero" type="text" autocomplete="address-line2" maxlength="10">
+                            </label>
+                        </div>
+                        <div class="checkout-form-row">
+                            <label>Código postal
+                                <input id="destCp" name="cp" type="text" inputmode="numeric" maxlength="5" pattern="\d{5}" required placeholder="76120">
+                            </label>
+                            <label>Colonia
+                                <input id="destColonia" name="colonia" type="text" required maxlength="60">
+                            </label>
+                        </div>
+                        <div class="checkout-form-row">
+                            <label>Municipio / ciudad
+                                <input id="destMunicipio" name="municipio" type="text" required maxlength="60">
+                            </label>
+                            <label>Estado
+                                <select id="destEstado" name="estado" required>
+                                    <option value="">Selecciona un estado</option>
+                                    <option value="Aguascalientes">Aguascalientes</option>
+                                    <option value="Baja California">Baja California</option>
+                                    <option value="Baja California Sur">Baja California Sur</option>
+                                    <option value="Campeche">Campeche</option>
+                                    <option value="Chiapas">Chiapas</option>
+                                    <option value="Chihuahua">Chihuahua</option>
+                                    <option value="Ciudad de México">Ciudad de México</option>
+                                    <option value="Coahuila">Coahuila</option>
+                                    <option value="Colima">Colima</option>
+                                    <option value="Durango">Durango</option>
+                                    <option value="Estado de México">Estado de México</option>
+                                    <option value="Guanajuato">Guanajuato</option>
+                                    <option value="Guerrero">Guerrero</option>
+                                    <option value="Hidalgo">Hidalgo</option>
+                                    <option value="Jalisco">Jalisco</option>
+                                    <option value="Michoacán">Michoacán</option>
+                                    <option value="Morelos">Morelos</option>
+                                    <option value="Nayarit">Nayarit</option>
+                                    <option value="Nuevo León">Nuevo León</option>
+                                    <option value="Oaxaca">Oaxaca</option>
+                                    <option value="Puebla">Puebla</option>
+                                    <option value="Querétaro">Querétaro</option>
+                                    <option value="Quintana Roo">Quintana Roo</option>
+                                    <option value="San Luis Potosí">San Luis Potosí</option>
+                                    <option value="Sinaloa">Sinaloa</option>
+                                    <option value="Sonora">Sonora</option>
+                                    <option value="Tabasco">Tabasco</option>
+                                    <option value="Tamaulipas">Tamaulipas</option>
+                                    <option value="Tlaxcala">Tlaxcala</option>
+                                    <option value="Veracruz">Veracruz</option>
+                                    <option value="Yucatán">Yucatán</option>
+                                    <option value="Zacatecas">Zacatecas</option>
+                                </select>
+                            </label>
+                        </div>
+                        <div class="checkout-actions">
+                            <button type="submit" class="checkout-btn" id="checkoutQuoteBtn">Cotizar envío</button>
+                        </div>
+                    </div>
+                </form>
+                <p class="checkout-status" id="checkoutStatus" aria-live="polite"></p>
+                <div id="checkoutRates" class="checkout-rates" aria-live="polite"></div>
+                <p class="checkout-note" id="checkoutNoteMp">Al continuar se reserva el inventario unos minutos y te llevamos a Mercado Pago para pagar.</p>
+                <div class="checkout-terms-row">
+                    <button type="button" class="checkout-terms-btn" id="checkoutTermsBtn">Términos y políticas</button>
+                </div>
+            </section>
+
+            <section class="checkout-panel checkout-panel-order">
                 <h2>Tu pedido</h2>
                 <div id="checkoutItems"></div>
-                <p class="checkout-peso" id="checkoutPesoHint"></p>
                 <div class="checkout-totals">
                     <div class="checkout-totals-row"><span>Subtotal</span><span id="checkoutSubtotal">$0.00</span></div>
                     <div class="checkout-totals-row"><span>Envío</span><span id="checkoutShipping">—</span></div>
                     <div class="checkout-totals-row is-grand"><span>Total</span><span id="checkoutGrand">$0.00</span></div>
                 </div>
-            </section>
-
-            <section class="checkout-panel">
-                <h2>Destino</h2>
-                <form id="checkoutDestinoForm" class="checkout-form" novalidate>
-                    <label>Nombre completo
-                        <input id="destNombre" name="nombre" type="text" autocomplete="name" required>
-                    </label>
-                    <div class="checkout-form-row">
-                        <label>Teléfono
-                            <input id="destTelefono" name="telefono" type="tel" autocomplete="tel" inputmode="tel">
-                        </label>
-                        <label>Correo
-                            <input id="destEmail" name="email" type="email" autocomplete="email">
-                        </label>
-                    </div>
-                    <div class="checkout-form-row">
-                        <label>Calle
-                            <input id="destCalle" name="calle" type="text" autocomplete="address-line1">
-                        </label>
-                        <label>Número
-                            <input id="destNumero" name="numero" type="text" autocomplete="address-line2">
-                        </label>
-                    </div>
-                    <div class="checkout-form-row">
-                        <label>Código postal
-                            <input id="destCp" name="cp" type="text" inputmode="numeric" maxlength="5" pattern="\d{5}" required placeholder="76120">
-                        </label>
-                        <label>Colonia
-                            <input id="destColonia" name="colonia" type="text" required>
-                        </label>
-                    </div>
-                    <div class="checkout-form-row">
-                        <label>Municipio / ciudad
-                            <input id="destMunicipio" name="municipio" type="text" required>
-                        </label>
-                        <label>Estado
-                            <select id="destEstado" name="estado" required>
-                                <option value="">Selecciona un estado</option>
-                                <option value="Aguascalientes">Aguascalientes</option>
-                                <option value="Baja California">Baja California</option>
-                                <option value="Baja California Sur">Baja California Sur</option>
-                                <option value="Campeche">Campeche</option>
-                                <option value="Chiapas">Chiapas</option>
-                                <option value="Chihuahua">Chihuahua</option>
-                                <option value="Ciudad de México">Ciudad de México</option>
-                                <option value="Coahuila">Coahuila</option>
-                                <option value="Colima">Colima</option>
-                                <option value="Durango">Durango</option>
-                                <option value="Estado de México">Estado de México</option>
-                                <option value="Guanajuato">Guanajuato</option>
-                                <option value="Guerrero">Guerrero</option>
-                                <option value="Hidalgo">Hidalgo</option>
-                                <option value="Jalisco">Jalisco</option>
-                                <option value="Michoacán">Michoacán</option>
-                                <option value="Morelos">Morelos</option>
-                                <option value="Nayarit">Nayarit</option>
-                                <option value="Nuevo León">Nuevo León</option>
-                                <option value="Oaxaca">Oaxaca</option>
-                                <option value="Puebla">Puebla</option>
-                                <option value="Querétaro">Querétaro</option>
-                                <option value="Quintana Roo">Quintana Roo</option>
-                                <option value="San Luis Potosí">San Luis Potosí</option>
-                                <option value="Sinaloa">Sinaloa</option>
-                                <option value="Sonora">Sonora</option>
-                                <option value="Tabasco">Tabasco</option>
-                                <option value="Tamaulipas">Tamaulipas</option>
-                                <option value="Tlaxcala">Tlaxcala</option>
-                                <option value="Veracruz">Veracruz</option>
-                                <option value="Yucatán">Yucatán</option>
-                                <option value="Zacatecas">Zacatecas</option>
-                            </select>
-                        </label>
-                    </div>
-                    <div class="checkout-actions">
-                        <button type="submit" class="checkout-btn" id="checkoutQuoteBtn">Cotizar envío</button>
-                        <button type="button" class="checkout-btn" id="checkoutContinueBtn" disabled>Continuar al pago</button>
-                    </div>
-                </form>
-                <p class="checkout-status" id="checkoutStatus" aria-live="polite"></p>
-                <div id="checkoutRates" class="checkout-rates" aria-live="polite"></div>
-                <p class="checkout-note">Al continuar se reserva el inventario unos minutos y te llevamos a Mercado Pago para pagar.</p>
+                <div class="checkout-order-pay">
+                    <button type="button" class="checkout-btn" id="checkoutContinueBtn" disabled>Continuar al pago</button>
+                </div>
             </section>
         </div>
     </main>
 
+    <div class="checkout-modal" id="checkoutTermsModal" role="dialog" aria-modal="true" aria-labelledby="checkoutTermsTitle" hidden>
+        <div class="checkout-modal-backdrop" data-terms-close></div>
+        <div class="checkout-modal-card">
+            <button type="button" class="checkout-modal-close" data-terms-close aria-label="Cerrar">&times;</button>
+            <h2 id="checkoutTermsTitle">Términos y políticas</h2>
+            <label class="checkout-policy-select-wrap">
+                <select id="checkoutPolicySelect" class="checkout-policy-select" aria-label="Elegir política">
+                    <option value="reembolso">Reembolso</option>
+                    <option value="privacidad">Privacidad</option>
+                    <option value="servicio">Términos del servicio</option>
+                </select>
+            </label>
+            <div class="checkout-policy-tabs" role="tablist" aria-label="Políticas">
+                <button type="button" class="checkout-policy-tab is-active" role="tab" aria-selected="true" data-policy-tab="reembolso">Reembolso</button>
+                <button type="button" class="checkout-policy-tab" role="tab" aria-selected="false" data-policy-tab="privacidad">Privacidad</button>
+                <button type="button" class="checkout-policy-tab" role="tab" aria-selected="false" data-policy-tab="servicio">Términos del servicio</button>
+            </div>
+
+            <div class="checkout-policy-panel" data-policy-panel="reembolso">
+                <p>Política de reembolsos y devoluciones — Obebe Clothes</p>
+                <h3>Política de cancelación</h3>
+                <p>Puedes solicitar la cancelación de tu compra en línea dentro de los primeros 15 minutos después de realizar el pedido escribiéndonos por WhatsApp o al correo de contacto de Obebe Clothes, con tu folio de pedido.</p>
+                <p>Pasados esos 15 minutos, el pedido suele entrar al proceso de surtido y envío, y ya no podremos cancelarlo antes del despacho. En ese caso deberás usar el proceso de devolución. Esto no afecta tus derechos como consumidor según la legislación aplicable en México.</p>
+                <h3>Devolver un artículo</h3>
+                <p>Si no quedas satisfecho con tu compra, puedes devolver el o los artículos en su condición original dentro de los 30 días naturales posteriores a la entrega. Al recibir y validar el producto, reembolsaremos el precio de compra. El costo de envío solo se reembolsa si se devuelven todos los artículos del pedido.</p>
+                <p>Los costos de envío de la devolución pueden aplicar y varían según destino y paquetería. Todas las devoluciones deben registrarse primero con nuestro equipo de atención (WhatsApp o correo) para agilizar el proceso.</p>
+                <h3>Recibí un artículo defectuoso</h3>
+                <p>Si recibiste un artículo defectuoso, contacta de inmediato a atención a clientes con:</p>
+                <ul>
+                    <li>Tu número / folio de pedido</li>
+                    <li>Qué artículo está dañado</li>
+                    <li>Una descripción del problema</li>
+                    <li>Evidencia fotográfica</li>
+                </ul>
+                <p>Si el paquete llegó dañado, toma fotos y envíalas a soporte. Los reclamos por daño en entrega deben hacerse dentro de los 7 días naturales posteriores a la fecha de entrega. Sin evidencia verificada por el equipo, no podremos procesar reembolso, saldo a favor ni reemplazo.</p>
+                <h3>Recibí el artículo equivocado</h3>
+                <p>Si recibiste un artículo incorrecto, contacta de inmediato a soporte con:</p>
+                <ul>
+                    <li>Tu número / folio de pedido</li>
+                    <li>El nombre del artículo que no recibiste</li>
+                    <li>El nombre del artículo que sí recibiste</li>
+                    <li>Una fotografía del artículo recibido</li>
+                </ul>
+            </div>
+
+            <div class="checkout-policy-panel" data-policy-panel="privacidad" hidden>
+                <p>Aviso de privacidad — Obebe Clothes</p>
+                <p>Si entendemos mejor cómo usas nuestra tienda, podemos mejorar tu experiencia. Por eso capturamos cierta información sobre ti al navegar y comprar en obebe.store.</p>
+                <p>Obebe Clothes (México) es responsable del tratamiento de tus datos personales conforme a la Ley Federal de Protección de Datos Personales en Posesión de los Particulares. En este aviso explicamos qué datos recopilamos, para qué, cómo los usamos y tus derechos.</p>
+                <h3>Qué información recopilamos</h3>
+                <p><strong>No almacenamos los datos de tu tarjeta.</strong> Los pagos se procesan de forma segura a través de Mercado Pago. Solo compartimos datos con terceros de manera segura cuando es necesario para completar tu compra o el envío.</p>
+                <p>La información que podemos recopilar incluye:</p>
+                <ul>
+                    <li>Datos personales que capturas y envías (nombre, dirección, correo, teléfono, etc.).</li>
+                    <li>Datos que permiten reconocerte, tus preferencias y cómo usas el sitio (cookies y tecnologías similares). Usamos herramientas de analítica (por ejemplo Google Analytics) para entender el uso del sitio y mejorar la experiencia. Puedes configurar tu navegador para bloquear cookies; si las desactivas, algunas funciones pueden ser más lentas o menos personalizadas.</li>
+                    <li>Tu dirección IP, registrada automáticamente por el servidor para fines técnicos y de seguridad.</li>
+                    <li>Preferencias sobre comunicaciones (si aceptas recibir novedades o promociones).</li>
+                </ul>
+                <h3>Qué hacemos con tu información</h3>
+                <ul>
+                    <li>Procesar tu pedido, llevar registros y brindar servicio postventa (podemos compartir datos con paqueterías como Skydropx u otros proveedores de entrega).</li>
+                    <li>Realizar verificaciones de seguridad y prevención de fraude.</li>
+                    <li>Cumplir obligaciones legales.</li>
+                </ul>
+                <p>Podemos usar proveedores para actividades como procesamiento de datos, monitoreo del sitio o envío de correos. Si aceptas recibir promociones, podremos contactarte por correo, WhatsApp u otros medios; puedes darte de baja en cualquier momento.</p>
+                <h3>Tus derechos</h3>
+                <p>Puedes solicitar acceso, rectificación, cancelación u oposición (ARCO) sobre tus datos personales escribiendo a <strong>obebeclothes@gmail.com</strong> con el asunto “Privacidad” o “Actualizar datos”. Para dejar de recibir marketing, escribe con el asunto “Sin marketing” e incluye tu correo y datos de contacto. Seguiremos usando tus datos en la medida necesaria para pedidos y servicio al cliente.</p>
+            </div>
+
+            <div class="checkout-policy-panel" data-policy-panel="servicio" hidden>
+                <p>Términos del servicio — Obebe Clothes / obebe.store</p>
+                <h3>1. Términos</h3>
+                <p>Al acceder a este sitio web, aceptas estos Términos y Condiciones de Uso, así como las leyes y reglamentos aplicables, y reconoces tu responsabilidad de cumplir la normativa local. Si no estás de acuerdo, no uses ni accedas al sitio. Los materiales de este sitio están protegidos por derechos de autor y marcas aplicables.</p>
+                <h3>2. Licencia de uso</h3>
+                <p>Se concede permiso para descargar temporalmente una copia de los materiales (información o software) del sitio de Obebe Clothes solo para visualización personal y no comercial. Es una licencia, no una cesión de titularidad. Bajo esta licencia no puedes:</p>
+                <ul>
+                    <li>Modificar o copiar los materiales</li>
+                    <li>Usarlos con fines comerciales o para exhibición pública</li>
+                    <li>Intentar descompilar o aplicar ingeniería inversa a software del sitio</li>
+                    <li>Eliminar avisos de derechos de autor u otras notaciones propietarias</li>
+                    <li>Transferir los materiales a otra persona o “espejarlos” en otro servidor</li>
+                </ul>
+                <p>Esta licencia termina automáticamente si incumples estas restricciones y puede ser terminada por Obebe Clothes en cualquier momento. Al terminar, debes destruir cualquier material descargado en tu poder.</p>
+                <h3>3. Descargo de responsabilidad</h3>
+                <p>Los materiales del sitio se proporcionan “tal cual”. Obebe Clothes no otorga garantías expresas o implícitas y niega, en la medida permitida por la ley, otras garantías, incluidas las de comerciabilidad, idoneidad para un fin particular o no infracción. Tampoco garantiza la exactitud, resultados o fiabilidad del uso de los materiales del sitio o de sitios vinculados.</p>
+                <h3>4. Limitaciones</h3>
+                <p>En la medida permitida por la ley, Obebe Clothes y sus proveedores no serán responsables por daños (incluyendo pérdida de datos, lucro cesante o interrupción del negocio) derivados del uso o la imposibilidad de usar los materiales del sitio, aun si se hubiera notificado la posibilidad de tales daños.</p>
+                <h3>5. Revisiones y erratas</h3>
+                <p>Los materiales del sitio pueden contener errores técnicos, tipográficos o fotográficos. Obebe Clothes no garantiza que sean exactos, completos o actuales, y puede modificarlos en cualquier momento sin aviso, sin compromiso de actualización continua.</p>
+                <h3>6. Enlaces</h3>
+                <p>Obebe Clothes no ha revisado todos los sitios vinculados y no es responsable de su contenido. Incluir un enlace no implica respaldo. El uso de sitios vinculados es bajo tu propio riesgo.</p>
+                <h3>7. Modificaciones</h3>
+                <p>Obebe Clothes puede revisar estos términos en cualquier momento sin aviso. Al usar el sitio aceptas la versión vigente de estos Términos y Condiciones.</p>
+                <h3>8. Ley aplicable</h3>
+                <p>Cualquier reclamación relacionada con este sitio se regirá por las leyes de los Estados Unidos Mexicanos, sin perjuicio de normas de conflicto de leyes.</p>
+            </div>
+        </div>
+    </div>
+
     <script src="obebe-data-config.js?v=20261207g"></script>
     <script src="obebe-checkout-shipping-config.js?v=20261207g"></script>
-    <script src="obebe-checkout.js?v=20261208b"></script>
+    <script src="obebe-checkout.js?v=20261208j"></script>
 </body>
 </html>

@@ -309,6 +309,13 @@ async function pollShipmentDetail(
   delayMs = 1500,
 ) {
   let last: Record<string, unknown> = {};
+  let best = {
+    shipmentId,
+    tracking: "",
+    labelUrl: "",
+    status: "",
+    raw: last,
+  };
   for (let i = 0; i < attempts; i++) {
     const r = await skyGet(
       `/api/v1/shipments/${encodeURIComponent(shipmentId)}`,
@@ -318,14 +325,15 @@ async function pollShipmentDetail(
       ? r.body as Record<string, unknown>
       : {};
     const parsed = parseShipmentResponse(last);
+    best = { ...parsed, raw: last };
     const status = String(parsed.status || "").toLowerCase();
-    if (parsed.tracking || parsed.labelUrl) return { ...parsed, raw: last };
+    if (parsed.labelUrl) return best;
     if (status === "error" || status === "failed" || status === "cancelled") {
-      return { ...parsed, raw: last };
+      return best;
     }
     await sleep(delayMs);
   }
-  return { ...parseShipmentResponse(last), raw: last };
+  return best;
 }
 
 Deno.serve(async (req) => {
@@ -377,13 +385,37 @@ Deno.serve(async (req) => {
         String(envioPrev.etiqueta_url || "").trim()) &&
       envioPrev.estado === "creado"
     ) {
+      let tracking = String(envioPrev.numero_guia || "").trim();
+      let labelUrl = String(envioPrev.etiqueta_url || "").trim();
+      const shipmentId = String(envioPrev.skydropx_shipment_id || "").trim();
+      // Guía ya comprada: si falta PDF, reconsultar Skydropx (no cobra de nuevo).
+      if (shipmentId && !labelUrl) {
+        const token = await tokenSkydropx();
+        const polled = await pollShipmentDetail(token, shipmentId, 8, 1200);
+        if (polled.tracking) tracking = polled.tracking;
+        if (polled.labelUrl) labelUrl = polled.labelUrl;
+        if (labelUrl || tracking) {
+          await sb
+            .from("envios")
+            .update({
+              numero_guia: tracking || envioPrev.numero_guia,
+              etiqueta_url: labelUrl || "",
+              rastreo_url: tracking
+                ? `https://www.skydropx.com/tracking/${encodeURIComponent(tracking)}`
+                : envioPrev.rastreo_url,
+              raw: polled.raw,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", envioPrev.id);
+        }
+      }
       return json({
         ok: true,
         already: true,
         folio: pedido.folio,
-        shipmentId: envioPrev.skydropx_shipment_id,
-        tracking: envioPrev.numero_guia,
-        labelUrl: envioPrev.etiqueta_url,
+        shipmentId: shipmentId || envioPrev.skydropx_shipment_id,
+        tracking,
+        labelUrl,
       });
     }
 

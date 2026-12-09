@@ -65,10 +65,21 @@
         box.className = 'checkout-status' + (isError ? ' is-error' : (msg ? ' is-info' : ''));
     }
 
+    function normalizarTelefono(v) {
+        return String(v || '').replace(/\D/g, '').slice(0, 10);
+    }
+
+    function emailValido(v) {
+        var s = String(v || '').trim();
+        return s.length > 3 && s.indexOf('@') > 0 && s.indexOf('.') > s.indexOf('@');
+    }
+
     function guardarDestinoForm() {
+        var telEl = el('destTelefono');
+        if (telEl) telEl.value = normalizarTelefono(telEl.value);
         var data = {
             nombre: (el('destNombre') && el('destNombre').value || '').trim(),
-            telefono: (el('destTelefono') && el('destTelefono').value || '').trim(),
+            telefono: normalizarTelefono(telEl && telEl.value),
             email: (el('destEmail') && el('destEmail').value || '').trim(),
             calle: (el('destCalle') && el('destCalle').value || '').trim(),
             numero: (el('destNumero') && el('destNumero').value || '').trim(),
@@ -89,7 +100,7 @@
             if (!raw) return;
             var d = JSON.parse(raw);
             if (el('destNombre')) el('destNombre').value = d.nombre || '';
-            if (el('destTelefono')) el('destTelefono').value = d.telefono || '';
+            if (el('destTelefono')) el('destTelefono').value = normalizarTelefono(d.telefono || '');
             if (el('destEmail')) el('destEmail').value = d.email || '';
             if (el('destCalle')) el('destCalle').value = d.calle || '';
             if (el('destNumero')) el('destNumero').value = d.numero || '';
@@ -100,27 +111,9 @@
         } catch (e) { /* ignore */ }
     }
 
-    function renderResumen(items) {
-        var list = el('checkoutItems');
-        var subEl = el('checkoutSubtotal');
-        var empty = el('checkoutEmpty');
-        var formWrap = el('checkoutMain');
-        if (!list) return;
-
-        if (!items.length) {
-            list.innerHTML = '';
-            if (subEl) subEl.textContent = '$0.00';
-            if (empty) empty.hidden = false;
-            if (formWrap) formWrap.hidden = true;
-            return;
-        }
-        if (empty) empty.hidden = true;
-        if (formWrap) formWrap.hidden = false;
-
-        var subtotal = 0;
-        list.innerHTML = items.map(function (it) {
+    function htmlLineasPedido(items) {
+        return items.map(function (it) {
             var line = it.precio * it.cantidad;
-            subtotal += line;
             var meta = [it.talla ? 'Talla ' + it.talla : '', it.color ? 'Color ' + it.color : '']
                 .filter(Boolean).join(' · ');
             var imgSrc = String(it.imagen1 || '').trim();
@@ -140,14 +133,37 @@
                 '</article>'
             );
         }).join('');
+    }
+
+    function renderResumen(items) {
+        var list = el('checkoutItems');
+        var subEl = el('checkoutSubtotal');
+        var empty = el('checkoutEmpty');
+        var formWrap = el('checkoutMain');
+        var mobileSummary = el('checkoutMobileSummary');
+        var mobileItems = el('checkoutMobileSummaryItems');
+        if (!list) return;
+
+        if (!items.length) {
+            list.innerHTML = '';
+            if (mobileItems) mobileItems.innerHTML = '';
+            if (subEl) subEl.textContent = '$0.00';
+            if (empty) empty.hidden = false;
+            if (formWrap) formWrap.hidden = true;
+            if (mobileSummary) mobileSummary.hidden = true;
+            return;
+        }
+        if (empty) empty.hidden = true;
+        if (formWrap) formWrap.hidden = false;
+        if (mobileSummary) mobileSummary.hidden = false;
+
+        var subtotal = subtotalItems(items);
+        var html = htmlLineasPedido(items);
+        list.innerHTML = html;
+        if (mobileItems) mobileItems.innerHTML = html;
 
         if (subEl) subEl.textContent = '$' + formatearPrecio(subtotal);
-
-        var pesoHint = el('checkoutPesoHint');
-        if (pesoHint && typeof shipCfg().pesoKgPedido === 'function') {
-            var kg = shipCfg().pesoKgPedido(items);
-            pesoHint.textContent = 'Peso estimado: ~' + kg + ' kg (mín. cotizable 1 kg)';
-        }
+        if (el('checkoutMobileSubtotal')) el('checkoutMobileSubtotal').textContent = '$' + formatearPrecio(subtotal);
     }
 
     function escapeHtml(s) {
@@ -234,9 +250,16 @@
         var envio = 0;
         var input = selectedRateInput();
         if (input) envio = Number(input.getAttribute('data-total')) || 0;
-        if (el('checkoutSubtotal')) el('checkoutSubtotal').textContent = '$' + formatearPrecio(sub);
-        if (el('checkoutShipping')) el('checkoutShipping').textContent = envio > 0 ? ('$' + formatearPrecio(envio)) : '—';
-        if (el('checkoutGrand')) el('checkoutGrand').textContent = '$' + formatearPrecio(sub + envio);
+        var totalTxt = '$' + formatearPrecio(sub + envio);
+        var envioTxt = envio > 0 ? ('$' + formatearPrecio(envio)) : '—';
+        var subTxt = '$' + formatearPrecio(sub);
+        if (el('checkoutSubtotal')) el('checkoutSubtotal').textContent = subTxt;
+        if (el('checkoutShipping')) el('checkoutShipping').textContent = envioTxt;
+        if (el('checkoutGrand')) el('checkoutGrand').textContent = totalTxt;
+        if (el('checkoutMobileSubtotal')) el('checkoutMobileSubtotal').textContent = subTxt;
+        if (el('checkoutMobileShipping')) el('checkoutMobileShipping').textContent = envioTxt;
+        if (el('checkoutMobileGrand')) el('checkoutMobileGrand').textContent = totalTxt;
+        if (el('checkoutMobileSummaryTotal')) el('checkoutMobileSummaryTotal').textContent = totalTxt;
         var nextBtn = el('checkoutContinueBtn');
         if (nextBtn) nextBtn.disabled = !(input && envio > 0);
     }
@@ -246,6 +269,14 @@
         var items = itemsCheckout(leerCarrito());
         if (!items.length) {
             setStatus('El carrito no tiene productos listos para envío.', true);
+            return;
+        }
+        if (!emailValido(destino.email)) {
+            setStatus('El correo electrónico es obligatorio.', true);
+            return;
+        }
+        if (!destino.telefono || destino.telefono.length !== 10) {
+            setStatus('El teléfono es obligatorio (10 dígitos).', true);
             return;
         }
         if (!/^\d{5}$/.test(destino.codigoPostal)) {
@@ -358,8 +389,12 @@
             setStatus('Escribe tu nombre completo.', true);
             return;
         }
-        if (!destino.email || destino.email.indexOf('@') < 0) {
-            setStatus('Necesitamos un correo válido para el pago.', true);
+        if (!emailValido(destino.email)) {
+            setStatus('El correo electrónico es obligatorio.', true);
+            return;
+        }
+        if (!destino.telefono || destino.telefono.length !== 10) {
+            setStatus('El teléfono es obligatorio (10 dígitos).', true);
             return;
         }
         if (!rate || !rate.id || !rate.quotationId) {
@@ -431,12 +466,33 @@
         }
     }
 
+    function listoCheckout() {
+        var sk = el('checkoutSkeleton');
+        if (sk) sk.hidden = true;
+        document.body.classList.add('checkout-ready');
+    }
+
     function init() {
         var carrito = leerCarrito();
         var items = itemsCheckout(carrito);
         renderResumen(items);
         cargarDestinoForm();
         actualizarTotales();
+        listoCheckout();
+
+        var telInput = el('destTelefono');
+        if (telInput) {
+            telInput.addEventListener('input', function () {
+                var pos = telInput.selectionStart;
+                var before = telInput.value.length;
+                telInput.value = normalizarTelefono(telInput.value);
+                var diff = before - telInput.value.length;
+                if (typeof pos === 'number') {
+                    try { telInput.setSelectionRange(Math.max(0, pos - diff), Math.max(0, pos - diff)); } catch (e) { /* ignore */ }
+                }
+                guardarDestinoForm();
+            });
+        }
 
         var quoteBtn = el('checkoutQuoteBtn');
         if (quoteBtn) quoteBtn.addEventListener('click', function (e) {
@@ -460,6 +516,59 @@
                 e.preventDefault();
                 crearPedidoYPagar();
             });
+        }
+
+        var termsModal = el('checkoutTermsModal');
+        var termsBtn = el('checkoutTermsBtn');
+        function seleccionarPolitica(id) {
+            if (!termsModal || !id) return;
+            termsModal.querySelectorAll('[data-policy-tab]').forEach(function (t) {
+                var on = t.getAttribute('data-policy-tab') === id;
+                t.classList.toggle('is-active', on);
+                t.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+            termsModal.querySelectorAll('[data-policy-panel]').forEach(function (panel) {
+                panel.hidden = panel.getAttribute('data-policy-panel') !== id;
+            });
+            var sel = el('checkoutPolicySelect');
+            if (sel && sel.value !== id) sel.value = id;
+        }
+        function cerrarTerminos() {
+            if (!termsModal) return;
+            termsModal.classList.remove('is-open');
+            termsModal.hidden = true;
+            document.body.style.overflow = '';
+        }
+        function abrirTerminos() {
+            if (!termsModal) return;
+            termsModal.hidden = false;
+            termsModal.classList.add('is-open');
+            document.body.style.overflow = 'hidden';
+        }
+        if (termsBtn) {
+            termsBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                abrirTerminos();
+            });
+        }
+        if (termsModal) {
+            termsModal.querySelectorAll('[data-terms-close]').forEach(function (node) {
+                node.addEventListener('click', cerrarTerminos);
+            });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape') cerrarTerminos();
+            });
+            termsModal.querySelectorAll('[data-policy-tab]').forEach(function (tab) {
+                tab.addEventListener('click', function () {
+                    seleccionarPolitica(tab.getAttribute('data-policy-tab'));
+                });
+            });
+            var policySelect = el('checkoutPolicySelect');
+            if (policySelect) {
+                policySelect.addEventListener('change', function () {
+                    seleccionarPolitica(policySelect.value);
+                });
+            }
         }
     }
 

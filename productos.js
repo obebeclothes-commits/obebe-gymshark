@@ -1842,7 +1842,7 @@ function enviarMensajeWhatsApp() {
     }
 
     const baseUrl = getBaseUrl();
-    let mensaje = 'Hola! Me interesa comprar los siguientes productos:\n\n';
+    let mensaje = 'Hola! Me interesa comprar los siguientes productos (entrega en Querétaro):\n\n';
     let total = 0;
 
     carrito.forEach((item, index) => {
@@ -2338,6 +2338,16 @@ function inicializarCarrito() {
             e.stopPropagation();
             if (typeof irACheckout === 'function') irACheckout();
             else enviarMensajeWhatsApp();
+        });
+    }
+
+    var cartWaBtn = document.getElementById('cartWhatsAppBtn');
+    if (cartWaBtn && !cartWaBtn.dataset.waBound) {
+        cartWaBtn.dataset.waBound = '1';
+        cartWaBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            enviarMensajeWhatsApp();
         });
     }
 
