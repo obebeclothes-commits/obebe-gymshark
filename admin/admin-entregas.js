@@ -5,6 +5,7 @@
         return String(s || '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
     }
 
@@ -58,13 +59,75 @@
         return '<img src="' + esc(url) + '" alt="' + esc(alt || '') + '" class="admin-entrega-thumb" loading="lazy" onerror="adminMayoreoImgFallback(this)">';
     }
 
+    function refDeItemEntrega(it) {
+        it = it || {};
+        var n = parseInt(it.ref, 10);
+        if (n > 0) return n;
+        if (!global.ObebeAdminData || !ObebeAdminData.refParaArticulo) return 0;
+        var via = ObebeAdminData.refParaArticulo({
+            ref: it.ref,
+            inventarioDbId: it.inventarioId || (it.fila && it.fila.inventarioDbId),
+            nombre: it.nombre || (it.fila && it.fila.nombre),
+            talla: it.talla || (it.fila && it.fila.talla),
+            color: it.color || (it.fila && it.fila.color)
+        });
+        if (via > 0) return via;
+        var st = ObebeAdminData.getEstado ? ObebeAdminData.getEstado() : null;
+        var filas = (st && st.filas) || [];
+        var hit = filas.find(function (f) {
+            if (it.inventarioId && f.inventarioDbId === it.inventarioId) return true;
+            return it.filaSheet && f.filaSheet === it.filaSheet;
+        });
+        return hit ? (parseInt(hit.ref, 10) || 0) : 0;
+    }
+
+    function htmlRefItem(it) {
+        var n = refDeItemEntrega(it);
+        if (!n) return '<span class="admin-entrega-ref">Sin ref</span>';
+        return '<span class="admin-entrega-ref">#' + n + '</span>';
+    }
+
+    function htmlListaRefs(items) {
+        var html = (items || []).map(function (it) {
+            return '<li>' + htmlRefItem(it) + ' ' + esc(it.nombre) +
+                (it.talla ? ' · ' + esc(it.talla) : '') +
+                ' ×' + (it.cantidad || 1) + '</li>';
+        }).join('');
+        if (!html) return '';
+        return '<ul class="admin-entrega-ref-list">' + html + '</ul>';
+    }
+
     function htmlThumbsItems(items) {
         return (items || []).map(function (it) {
             var url = it.imagenUrl || '';
             return '<div class="admin-entrega-item-chip">' + thumbHtml(url, it.nombre) +
+                htmlRefItem(it) +
                 '<span class="admin-entrega-item-chip-meta">' + esc(it.nombre) +
                 ' ×' + (it.cantidad || 1) + '</span></div>';
         }).join('');
+    }
+
+    function filaDeItemEntrega(it) {
+        var st = (global.ObebeAdminData && ObebeAdminData.getEstado) ? ObebeAdminData.getEstado() : { filas: [] };
+        var filas = st.filas || [];
+        var hit = filas.find(function (f) {
+            if (it.inventarioId && f.inventarioDbId === it.inventarioId) return true;
+            return it.filaSheet && f.filaSheet === it.filaSheet;
+        });
+        if (hit) return hit;
+        return {
+            filaSheet: it.filaSheet,
+            inventarioDbId: it.inventarioId || 0,
+            nombre: it.nombre || '',
+            talla: it.talla || '',
+            color: it.color || '',
+            tipo: it.tipo || '',
+            marca: it.marca || '',
+            segmento: it.segmento || '',
+            precio: it.precioUnitario || 0,
+            stock: 0,
+            ref: it.ref || refDeItemEntrega(it)
+        };
     }
 
     function ensureModalRoot() {
@@ -109,9 +172,23 @@
         if (modo === 'crear' && !carrito.length) return Promise.resolve(null);
         if (modo === 'editar' && !ent) return Promise.resolve(null);
 
+        var lineas = [];
+        if (modo === 'editar' && ent) {
+            lineas = (ent.items || []).map(function (it) {
+                var fila = filaDeItemEntrega(it);
+                return {
+                    fila: fila,
+                    cantidad: it.cantidad || 1,
+                    precioUnitario: it.precioUnitario != null ? it.precioUnitario : (fila.precio || 0),
+                    precioOriginal: it.precioOriginal != null ? it.precioOriginal : (it.precioUnitario || fila.precio || 0),
+                    imagenUrl: it.imagenUrl || ObebeAdminData.urlImagenFilaInventario(fila)
+                };
+            });
+        }
+
         var titulo = modo === 'editar' ? 'Editar entrega' : 'Programar entrega';
         var subt = modo === 'editar'
-            ? 'Actualiza fecha, lugar u otros datos. Los artículos vienen de la venta.'
+            ? 'Cambia los artículos, la fecha o el lugar.'
             : (opts.reservarSinVenta
                 ? 'Si programas la entrega, el stock se aparta y la venta se registra al completar.'
                 : 'La venta ya está registrada. Completa cuándo y dónde entregar.');
@@ -130,7 +207,13 @@
             '<div class="admin-entrega-modal" role="dialog" aria-modal="true" aria-labelledby="adminEntregaModalTitle">' +
             '<h3 id="adminEntregaModalTitle">' + esc(titulo) + '</h3>' +
             '<p class="admin-muted-text">' + esc(subt) + '</p>' +
-            '<div class="admin-entrega-modal-thumbs">' + htmlThumbsItems(items) + '</div>' +
+            (modo === 'editar'
+                ? '<div id="adminEntregaLineas"></div>' +
+                  '<div class="admin-field admin-entrega-buscar">' +
+                  '<label for="adminEntregaBuscar">Agregar artículo</label>' +
+                  '<input type="search" id="adminEntregaBuscar" placeholder="Nombre o #ref" autocomplete="off">' +
+                  '<div id="adminEntregaBuscarLista"></div></div>'
+                : '<div class="admin-entrega-modal-thumbs">' + htmlThumbsItems(items) + '</div>') +
             '<div class="admin-entregas-form admin-entregas-form--modal">' +
             '<div class="admin-field"><label>Cliente</label>' +
             '<input type="text" id="adminEntregaModalCliente" value="' + esc(cliente) + '"></div>' +
@@ -146,7 +229,7 @@
             '<p id="adminEntregaModalError" class="admin-login-error" role="alert"></p></div>' +
             '<div class="admin-entrega-modal-actions">' +
             '<button type="button" class="admin-btn ' +
-            (modo === 'editar' ? 'admin-btn-ghost' : (opts.reservarSinVenta ? 'admin-btn-danger' : 'admin-btn-ghost')) +
+            (modo === 'editar' || opts.reservarSinVenta ? 'admin-btn-danger' : 'admin-btn-ghost') +
             '" id="adminEntregaModalCancel">' +
             (modo === 'editar' ? 'Cancelar' : 'Cancelar') + '</button>' +
             '<button type="button" class="admin-btn admin-btn-primary" id="adminEntregaModalGuardar">' +
@@ -183,6 +266,13 @@
                     if (err) err.textContent = 'Indica el cliente.';
                     return;
                 }
+                if (modo === 'editar') {
+                    if (!lineas.length) {
+                        if (err) err.textContent = 'Agrega al menos un artículo.';
+                        return;
+                    }
+                    datos.carrito = lineas;
+                }
                 var prom;
                 if (modo === 'editar') {
                     prom = ObebeAdminData.actualizarEntregaProgramada(ent.id, datos);
@@ -199,10 +289,137 @@
                 });
             });
 
+            function mismaFila(a, b) {
+                if (!a || !b) return false;
+                if (a.inventarioDbId && b.inventarioDbId) return a.inventarioDbId === b.inventarioDbId;
+                return a.filaSheet && a.filaSheet === b.filaSheet;
+            }
+
+            function maxCantidad(linea) {
+                var fila = linea.fila || {};
+                var live = filaDeItemEntrega({
+                    filaSheet: fila.filaSheet,
+                    inventarioId: fila.inventarioDbId,
+                    ref: fila.ref
+                });
+                var stock = live.stock || 0;
+                if (!ent || !ent.stockReservado) return Math.max(stock, linea.cantidad || 1, 1);
+                var ya = 0;
+                (ent.items || []).forEach(function (it) {
+                    if (mismaFila(
+                        { inventarioDbId: it.inventarioId, filaSheet: it.filaSheet },
+                        fila
+                    )) ya += it.cantidad || 1;
+                });
+                return Math.max(1, stock + ya);
+            }
+
+            function pintarLineas() {
+                var box = document.getElementById('adminEntregaLineas');
+                if (!box) return;
+                if (!lineas.length) {
+                    box.innerHTML = '<p class="admin-muted-text">Sin artículos.</p>';
+                    return;
+                }
+                box.innerHTML = '<div class="admin-entrega-lineas">' + lineas.map(function (ln, idx) {
+                    var f = ln.fila || {};
+                    var max = maxCantidad(ln);
+                    if ((ln.cantidad || 1) > max) ln.cantidad = max;
+                    return '<div class="admin-entrega-linea">' +
+                        htmlRefItem(f) +
+                        '<div class="admin-entrega-linea-txt"><strong>' + esc(f.nombre) + '</strong>' +
+                        '<span class="admin-muted-text">' + esc(f.talla) +
+                        (f.color ? ' · ' + esc(f.color) : '') + '</span></div>' +
+                        '<input type="number" min="1" max="' + max + '" value="' + (ln.cantidad || 1) +
+                        '" class="admin-venta-num admin-entrega-qty" data-idx="' + idx + '" aria-label="Cantidad">' +
+                        '<button type="button" class="admin-btn admin-btn-danger admin-btn-compact admin-entrega-quitar" data-idx="' +
+                        idx + '">Quitar</button></div>';
+                }).join('') + '</div>';
+                box.querySelectorAll('.admin-entrega-qty').forEach(function (input) {
+                    input.addEventListener('change', function () {
+                        var idx = parseInt(input.getAttribute('data-idx'), 10);
+                        if (!lineas[idx]) return;
+                        var max = maxCantidad(lineas[idx]);
+                        var n = parseInt(input.value, 10);
+                        if (isNaN(n) || n < 1) n = 1;
+                        if (n > max) n = max;
+                        lineas[idx].cantidad = n;
+                        pintarLineas();
+                    });
+                });
+                box.querySelectorAll('.admin-entrega-quitar').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        var idx = parseInt(btn.getAttribute('data-idx'), 10);
+                        if (isNaN(idx)) return;
+                        lineas.splice(idx, 1);
+                        pintarLineas();
+                    });
+                });
+            }
+
+            function pintarBusqueda() {
+                var lista = document.getElementById('adminEntregaBuscarLista');
+                var q = ((document.getElementById('adminEntregaBuscar') || {}).value || '').trim();
+                if (!lista) return;
+                if (!q) {
+                    lista.innerHTML = '';
+                    return;
+                }
+                var st = ObebeAdminData.getEstado ? ObebeAdminData.getEstado() : { filas: [] };
+                var hits = ObebeAdminData.filtrarFilas(st.filas || [], q, {}).filter(function (f) {
+                    return (f.stock || 0) > 0 || lineas.some(function (ln) { return mismaFila(ln.fila, f); });
+                }).slice(0, 8);
+                if (!hits.length) {
+                    lista.innerHTML = '<p class="admin-muted-text">Sin artículos con ese #ref o nombre.</p>';
+                    return;
+                }
+                lista.innerHTML = '<div class="admin-entrega-buscar-lista">' + hits.map(function (f) {
+                    var img = ObebeAdminData.urlImagenFilaInventario(f);
+                    return '<button type="button" class="admin-btn admin-btn-ghost admin-entrega-buscar-item" data-sheet="' +
+                        esc(f.filaSheet) + '" data-db="' + esc(f.inventarioDbId || '') + '">' +
+                        thumbHtml(img, f.nombre) +
+                        '<span class="admin-entrega-buscar-txt">' + htmlRefItem(f) + ' ' + esc(f.nombre) +
+                        ' <span class="admin-muted-text">' + esc(f.talla) + ' · ' + esc(f.color) +
+                        ' · stock ' + (f.stock || 0) + '</span></span></button>';
+                }).join('') + '</div>';
+                lista.querySelectorAll('.admin-entrega-buscar-item').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        var sheet = parseInt(btn.getAttribute('data-sheet'), 10);
+                        var db = parseInt(btn.getAttribute('data-db'), 10) || 0;
+                        var st2 = ObebeAdminData.getEstado();
+                        var fila = (st2.filas || []).find(function (f) {
+                            if (db && f.inventarioDbId === db) return true;
+                            return f.filaSheet === sheet;
+                        });
+                        if (!fila) return;
+                        var ya = lineas.find(function (ln) { return mismaFila(ln.fila, fila); });
+                        if (ya) {
+                            var max = maxCantidad(ya);
+                            if ((ya.cantidad || 1) < max) ya.cantidad += 1;
+                        } else if ((fila.stock || 0) > 0) {
+                            lineas.push({
+                                fila: fila,
+                                cantidad: 1,
+                                precioUnitario: fila.precio || 0,
+                                precioOriginal: fila.precio || 0,
+                                imagenUrl: ObebeAdminData.urlImagenFilaInventario(fila)
+                            });
+                        }
+                        pintarLineas();
+                    });
+                });
+            }
+
+            if (modo === 'editar') {
+                pintarLineas();
+                var buscar = document.getElementById('adminEntregaBuscar');
+                if (buscar) buscar.addEventListener('input', pintarBusqueda);
+            }
+
             root.classList.remove('admin-hidden');
             root.setAttribute('aria-hidden', 'false');
             document.body.classList.add('admin-entrega-modal-open');
-            var foco = document.getElementById('adminEntregaModalCliente');
+            var foco = document.getElementById(modo === 'editar' ? 'adminEntregaBuscar' : 'adminEntregaModalCliente');
             if (foco) foco.focus();
         });
     }
@@ -253,7 +470,7 @@
         return '<tr><td><span class="admin-tag ' + tagCls + '">' + estado + '</span></td>' +
             '<td>' + esc(ObebeAdminData.formatoFecha(e.fechaIso, e.fechaRaw)) +
             (e.hora ? ' ' + esc(e.hora) : '') + '</td>' +
-            '<td>' + esc(e.cliente) + '</td>' +
+            '<td>' + esc(e.cliente) + htmlListaRefs(e.items) + '</td>' +
             '<td>' + esc(e.lugar) + '</td>' +
             '<td>' + piezas + '</td>' +
             '<td class="admin-muted-text">' + esc(fechaCierre) + '</td>' +
@@ -275,6 +492,7 @@
             '<strong>' + esc(e.cliente) + '</strong></div>' +
             '<p class="admin-muted-text">' + esc(ObebeAdminData.formatoFecha(e.fechaIso, e.fechaRaw)) +
             (e.hora ? ' · ' + esc(e.hora) : '') + ' · ' + piezas + ' pza(s)</p>' +
+            htmlListaRefs(e.items) +
             '<p><span class="admin-muted-text">Lugar:</span> ' + esc(e.lugar) + '</p>' +
             '<p class="admin-muted-text admin-entrega-hist-card-cierre">' + esc(fechaCierre) + '</p>' +
             '<button type="button" class="admin-btn admin-btn-danger admin-btn-compact admin-entrega-hist-borrar" data-id="' +

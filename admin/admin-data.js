@@ -5149,6 +5149,97 @@
         return { ok: true };
     }
 
+    function claveStockEntrega(fila) {
+        var db = parseInt(fila && fila.inventarioDbId, 10) || 0;
+        var sheet = parseInt(fila && fila.filaSheet, 10) || 0;
+        if (db) return 'id:' + db;
+        if (sheet) return 'sheet:' + sheet;
+        return '';
+    }
+
+    function filaVivaEntrega(fila) {
+        fila = fila || {};
+        return (estado.filas || []).find(function (x) {
+            if (fila.inventarioDbId && x.inventarioDbId === fila.inventarioDbId) return true;
+            return fila.filaSheet && x.filaSheet === fila.filaSheet;
+        }) || fila;
+    }
+
+    function carritoDesdeItemsEntrega(items) {
+        return (items || []).map(function (it) {
+            var base = {
+                filaSheet: it.filaSheet,
+                inventarioDbId: it.inventarioId || 0,
+                nombre: it.nombre || '',
+                talla: it.talla || '',
+                color: it.color || '',
+                tipo: it.tipo || '',
+                marca: it.marca || '',
+                segmento: it.segmento || '',
+                precio: it.precioUnitario || 0,
+                stock: 0,
+                ref: it.ref || 0
+            };
+            return {
+                fila: filaVivaEntrega(base),
+                cantidad: it.cantidad || 1,
+                precioUnitario: it.precioUnitario,
+                precioOriginal: it.precioOriginal,
+                imagenUrl: it.imagenUrl || ''
+            };
+        });
+    }
+
+    function validarCarritoEntregaEditada(carrito, entrega) {
+        if (!carrito || !carrito.length) {
+            return { ok: false, error: 'Agrega al menos un artículo.' };
+        }
+        var reservado = {};
+        (entrega.items || []).forEach(function (it) {
+            var key = claveStockEntrega({
+                inventarioDbId: it.inventarioId,
+                filaSheet: it.filaSheet
+            });
+            if (!key) return;
+            reservado[key] = (reservado[key] || 0) + (it.cantidad || 1);
+        });
+        var i;
+        for (i = 0; i < carrito.length; i++) {
+            var c = carrito[i];
+            var fila = c.fila;
+            if (!fila || (!fila.filaSheet && !fila.inventarioDbId)) {
+                return { ok: false, error: 'Artículo sin referencia de inventario.' };
+            }
+            var live = filaVivaEntrega(fila);
+            var key = claveStockEntrega(live);
+            var ya = reservado[key] || 0;
+            var disp = Math.max(0, (live.stock || 0) + ya);
+            if ((c.cantidad || 1) > disp) {
+                return {
+                    ok: false,
+                    error: 'Stock insuficiente para «' + (live.nombre || '') + '» (disp. ' + disp + ').'
+                };
+            }
+        }
+        return { ok: true };
+    }
+
+    function fusionarDeltasStockEntrega(a, b) {
+        var map = {};
+        function put(u) {
+            var k = String(u.inventarioDbId || 0) + ':' + String(u.row || 0);
+            if (!map[k]) {
+                map[k] = { row: u.row, inventarioDbId: u.inventarioDbId || 0, delta: 0 };
+            }
+            map[k].delta += u.delta || 0;
+        }
+        (a || []).forEach(put);
+        (b || []).forEach(put);
+        return Object.keys(map).map(function (k) { return map[k]; }).filter(function (u) {
+            return u.delta;
+        });
+    }
+
     function itemsDesdeCarritoEntrega(carrito) {
         return (carrito || []).map(function (c) {
             var f = c.fila || {};
@@ -5165,7 +5256,8 @@
                 cantidad: c.cantidad || 1,
                 precioUnitario: c.precioUnitario != null ? c.precioUnitario : (f.precio || 0),
                 precioOriginal: c.precioOriginal != null ? c.precioOriginal : (c.precioUnitario != null ? c.precioUnitario : (f.precio || 0)),
-                imagenUrl: img || ''
+                imagenUrl: img || '',
+                ref: parseInt(f.ref, 10) || parseRef(f.celdas && f.celdas[0]) || 0
             };
         });
     }
@@ -5245,18 +5337,38 @@
         if (!String(datos.cliente || ent.cliente || '').trim()) {
             return Promise.resolve({ ok: false, error: 'Indica el cliente.' });
         }
-        var fechaRaw = String(datos.fechaRaw || ent.fechaRaw || '').trim() || fechaTextoHoyVentas();
-        ent.fechaRaw = fechaRaw;
-        ent.fechaIso = parseFechaVenta(fechaRaw) || ent.fechaIso || fechaLocalIso(new Date());
-        ent.hora = datos.hora != null ? String(datos.hora).trim() : ent.hora;
-        ent.lugar = String(datos.lugar || ent.lugar).trim();
-        ent.cliente = String(datos.cliente || ent.cliente).trim();
-        ent.telefono = datos.telefono != null ? String(datos.telefono).trim() : ent.telefono;
-        if (datos.metodoPago) ent.metodoPago = norm(datos.metodoPago) || ent.metodoPago;
-        ent.notas = datos.notas != null ? String(datos.notas).trim() : ent.notas;
-        ent.actualizadaEn = Date.now();
-        ObebeEntregasStore.saveEntrega(ent);
-        return Promise.resolve({ ok: true, entrega: ent });
+        function aplicar() {
+            var fechaRaw = String(datos.fechaRaw || ent.fechaRaw || '').trim() || fechaTextoHoyVentas();
+            ent.fechaRaw = fechaRaw;
+            ent.fechaIso = parseFechaVenta(fechaRaw) || ent.fechaIso || fechaLocalIso(new Date());
+            ent.hora = datos.hora != null ? String(datos.hora).trim() : ent.hora;
+            ent.lugar = String(datos.lugar || ent.lugar).trim();
+            ent.cliente = String(datos.cliente || ent.cliente).trim();
+            ent.telefono = datos.telefono != null ? String(datos.telefono).trim() : ent.telefono;
+            if (datos.metodoPago) ent.metodoPago = norm(datos.metodoPago) || ent.metodoPago;
+            ent.notas = datos.notas != null ? String(datos.notas).trim() : ent.notas;
+            if (datos.carrito) ent.items = itemsDesdeCarritoEntrega(datos.carrito);
+            ent.actualizadaEn = Date.now();
+            ObebeEntregasStore.saveEntrega(ent);
+            return { ok: true, entrega: ent };
+        }
+        if (!datos.carrito || !ent.stockReservado) {
+            return Promise.resolve(aplicar());
+        }
+        var checkItems = validarCarritoEntregaEditada(datos.carrito, ent);
+        if (!checkItems.ok) return Promise.resolve(checkItems);
+        var anterior = carritoDesdeItemsEntrega(ent.items);
+        var updates = fusionarDeltasStockEntrega(
+            stockUpdatesDesdeCarritoEntrega(anterior, 1),
+            stockUpdatesDesdeCarritoEntrega(datos.carrito, -1)
+        );
+        return aplicarUpdatesStockSecuencial(updates).then(function (res) {
+            if (!res || res.ok === false) {
+                return { ok: false, error: (res && res.error) || 'No se pudo actualizar el stock.' };
+            }
+            guardarCacheInventarioLocal();
+            return aplicar();
+        });
     }
 
     function cancelarEntregaProgramada(entregaId) {

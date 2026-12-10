@@ -4865,6 +4865,94 @@ body.admin-entrega-modal-open {
     overflow: hidden;
 }
 
+.admin-entrega-ref {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    color: var(--admin-text);
+    background: var(--admin-surface);
+    border: 1px solid var(--admin-border);
+    border-radius: 4px;
+    padding: 0.05rem 0.3rem;
+    white-space: nowrap;
+}
+
+.admin-entrega-ref-list {
+    list-style: none;
+    margin: 0.4rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.84rem;
+}
+
+.admin-entrega-lineas {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin: 0.7rem 0;
+}
+
+.admin-entrega-linea {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 4.2rem auto;
+    gap: 0.45rem;
+    align-items: center;
+}
+
+.admin-entrega-linea-txt {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.admin-entrega-linea-txt strong,
+.admin-entrega-linea-txt span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.admin-entrega-buscar-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-top: 0.4rem;
+    max-height: 12rem;
+    overflow: auto;
+}
+
+.admin-entrega-buscar-item {
+    width: 100%;
+    justify-content: flex-start;
+    text-align: left;
+    white-space: normal;
+    gap: 0.55rem;
+    align-items: center;
+}
+
+.admin-entrega-buscar-item .admin-entrega-thumb {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+}
+
+.admin-entrega-buscar-txt {
+    min-width: 0;
+    text-align: left;
+}
+
+@media (max-width: 520px) {
+    .admin-entrega-linea {
+        grid-template-columns: auto minmax(0, 1fr) 3.5rem;
+    }
+    .admin-entrega-linea .admin-entrega-quitar {
+        grid-column: 1 / -1;
+    }
+}
+
 .admin-entrega-card-actions {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -5431,6 +5519,40 @@ body.admin-mayoreo-envio-lock {
 .admin-ap-inv-contador {
     margin: 0.5rem 0 0;
     font-size: 0.78rem;
+}
+
+.admin-ap-buscar {
+    margin: 0.15rem 0 0.65rem;
+}
+
+.admin-ap-buscar > label {
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.admin-ap-buscar-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    max-height: 16rem;
+    overflow: auto;
+    margin-top: 0.4rem;
+}
+
+.admin-apartado-prenda-invline {
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.admin-apartado-prenda-invline .admin-ap-inv-pick-text {
+    flex: 1 1 8rem;
+}
+
+.admin-apartado-prenda-invline .admin-ap-prenda-quitar {
+    align-self: center;
+    padding: 0.35rem 0.65rem;
 }
 
 .admin-apartado-details {

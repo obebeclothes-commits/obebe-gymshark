@@ -398,6 +398,24 @@ Deno.serve(async (req) => {
       );
     }
 
+    const sbVinculo = adminClient();
+    const { error: vinculoErr } = await sbVinculo.from("admin_modulos_blob").upsert(
+      {
+        module_key: "envq_" + quotationId,
+        payload: {
+          cp: destinoNorm.postal_code,
+          pesoKg: pesoKgApi,
+          creadoEn: new Date().toISOString(),
+        },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "module_key" },
+    );
+    if (vinculoErr) {
+      console.error("shipping-quote vinculo", vinculoErr.message);
+      return json(req, { ok: false, error: "No se pudo cotizar el envío" }, 502);
+    }
+
     const ratesRaw = Array.isArray(final.rates) ? final.rates : [];
     // E-commerce a domicilio: excluir tarifas que SOLO entregan en sucursal.
     const rates = ratesRaw

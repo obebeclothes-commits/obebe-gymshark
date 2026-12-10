@@ -95,6 +95,7 @@
             marca: String(p.marca || '').trim(),
             color: String(p.color || '').trim(),
             talla: String(p.talla || '').trim(),
+            ref: parseInt(p.ref, 10) || 0,
             inventarioId: String(p.inventarioId || '').trim(),
             filaSheet: parseInt(p.filaSheet, 10) || 0,
             cantidad: parseInt(p.cantidad, 10) > 0 ? parseInt(p.cantidad, 10) : 1,

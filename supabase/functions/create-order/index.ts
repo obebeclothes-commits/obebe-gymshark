@@ -297,6 +297,31 @@ function pesoDeCotizacion(body: Record<string, unknown>): number | null {
   return null;
 }
 
+const VINCULO_PREFIJO = "envq_";
+const VINCULO_MAX_MS = 6 * 60 * 60 * 1000;
+
+async function vinculoCotizacion(
+  quotationId: string,
+): Promise<{ cp: string; pesoKg: number } | null> {
+  if (!quotationId) return null;
+  const sb = adminClient();
+  const { data, error } = await sb
+    .from("admin_modulos_blob")
+    .select("payload,updated_at")
+    .eq("module_key", VINCULO_PREFIJO + quotationId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const payload = (data.payload && typeof data.payload === "object"
+    ? data.payload
+    : {}) as Record<string, unknown>;
+  const cp = soloDigitos(payload.cp).slice(0, 5);
+  const pesoKg = Number(payload.pesoKg);
+  const creado = new Date(String(payload.creadoEn || data.updated_at || "")).getTime();
+  if (!/^\d{5}$/.test(cp) || !(pesoKg > 0)) return null;
+  if (!creado || Date.now() - creado > VINCULO_MAX_MS) return null;
+  return { cp, pesoKg };
+}
+
 async function validarTarifaEnvio(
   quotationId: string,
   rateId: string,
@@ -329,15 +354,27 @@ async function validarTarifaEnvio(
   if (!(total > 0)) {
     return { ok: false, error: "Tarifa de envío sin monto" };
   }
-  const cpCot = cpDeCotizacion(body as Record<string, unknown>);
-  const pesoCot = pesoDeCotizacion(body as Record<string, unknown>);
-  if (!cpCot || cpCot !== esperado.cp) {
-    console.warn("create-order cotizacion cp", cpCot ? "distinto" : "ausente");
+  // El GET de Skydropx trae tarifas y paquetes, no el address_to.
+  // El CP y el peso quedan guardados al cotizar.
+  const vinculo = await vinculoCotizacion(quotationId);
+  const cpApi = cpDeCotizacion(body as Record<string, unknown>);
+  const pesoApi = pesoDeCotizacion(body as Record<string, unknown>);
+  if (cpApi && vinculo && cpApi !== vinculo.cp) {
+    console.warn("create-order cotizacion cp api distinto del guardado");
     return { ok: false, error: "La cotización no corresponde a este destino. Vuelve a cotizar." };
   }
+  const cpCot = cpApi || vinculo?.cp || "";
+  if (!cpCot || cpCot !== esperado.cp) {
+    console.warn("create-order cotizacion cp", cpCot ? "distinto" : (vinculo ? "distinto" : "ausente"));
+    return { ok: false, error: "La cotización no corresponde a este destino. Vuelve a cotizar." };
+  }
+  const pesoCot = vinculo?.pesoKg ?? pesoApi;
   if (pesoCot == null || Math.abs(pesoCot - esperado.pesoKg) > 0.05) {
     console.warn("create-order cotizacion peso", pesoCot ?? "ausente", esperado.pesoKg);
     return { ok: false, error: "La cotización no corresponde al paquete. Vuelve a cotizar." };
+  }
+  if (pesoApi != null && vinculo && Math.abs(pesoApi - vinculo.pesoKg) > 0.05) {
+    console.warn("create-order cotizacion peso api distinto del guardado");
   }
   return {
     ok: true,
