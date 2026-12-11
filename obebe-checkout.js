@@ -139,6 +139,111 @@
         } catch (e) { /* ignore */ }
     }
 
+    function candidatosImagenCheckout(fuente) {
+        if (!fuente) return [];
+        var q = '';
+        var qi = fuente.indexOf('?');
+        var path = fuente;
+        if (qi >= 0) {
+            q = fuente.slice(qi);
+            path = fuente.slice(0, qi);
+        }
+        var base = path.replace(/\.(png|jpe?g|webp|avif|gif)$/i, '');
+        // Preferir avif/jpeg antes que webp: Uniqlo casi no tiene .webp en disco.
+        var todos = [base + '.avif' + q, base + '.jpeg' + q, base + '.jpg' + q, base + '.webp' + q, base + '.png' + q, path + q];
+        return todos.filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+    }
+
+    function candidatosImagenLineaCheckout(it) {
+        var fuente = String(it && it.imagen1 || '').trim();
+        var list = candidatosImagenCheckout(fuente);
+        var id = String(it && it.id != null ? it.id : '').trim();
+        if (!/^\d+$/.test(id)) {
+            var m = fuente.match(/(\d+)(?:\.\d+)?\.(?:webp|jpe?g|png|gif|avif)(?:\?|$)/i);
+            if (m) id = m[1];
+        }
+        if (/^\d+$/.test(id)) {
+            list = list.concat(candidatosImagenCheckout('hombre/' + id + '.webp'));
+            list = list.concat(candidatosImagenCheckout('mujer/' + id + '.webp'));
+        }
+        return list.filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+    }
+
+    var cacheUrlImagenCheckout = Object.create(null);
+
+    function resolverUrlImagenCheckout(candidatos, done) {
+        var clave = candidatos.join('|');
+        if (Object.prototype.hasOwnProperty.call(cacheUrlImagenCheckout, clave)) {
+            done(cacheUrlImagenCheckout[clave] || '');
+            return;
+        }
+        var i = 0;
+        var probe = new Image();
+        var timer = null;
+        var vivo = true;
+        function cleanup() {
+            if (timer) {
+                clearTimeout(timer);
+                timer = null;
+            }
+            probe.onload = null;
+            probe.onerror = null;
+        }
+        function terminar(url) {
+            if (!vivo) return;
+            vivo = false;
+            cleanup();
+            cacheUrlImagenCheckout[clave] = url || '';
+            done(url || '');
+        }
+        function next() {
+            if (!vivo) return;
+            cleanup();
+            if (i >= candidatos.length) {
+                terminar('');
+                return;
+            }
+            var url = candidatos[i++];
+            timer = setTimeout(function () { next(); }, 700);
+            probe.onload = function () {
+                if (probe.naturalWidth > 0) terminar(url);
+                else next();
+            };
+            probe.onerror = next;
+            probe.src = url;
+        }
+        next();
+    }
+
+    function cablearImagenesCheckout(root) {
+        if (!root) return;
+        var imgs = root.querySelectorAll('img[data-checkout-img]');
+        Array.prototype.forEach.call(imgs, function (img) {
+            var raw = '';
+            try { raw = decodeURIComponent(img.getAttribute('data-checkout-src') || ''); } catch (e) { raw = img.getAttribute('data-checkout-src') || ''; }
+            var id = img.getAttribute('data-checkout-id') || '';
+            var candidatos = candidatosImagenLineaCheckout({ imagen1: raw, id: id });
+            function reemplazarFallback() {
+                var ph = document.createElement('div');
+                ph.className = 'checkout-line-img-fallback';
+                ph.setAttribute('aria-hidden', 'true');
+                if (img.parentNode) img.parentNode.replaceChild(ph, img);
+            }
+            if (!candidatos.length) {
+                reemplazarFallback();
+                return;
+            }
+            resolverUrlImagenCheckout(candidatos, function (url) {
+                if (!url) {
+                    reemplazarFallback();
+                    return;
+                }
+                img.onerror = reemplazarFallback;
+                img.src = url;
+            });
+        });
+    }
+
     function htmlLineasPedido(items) {
         return items.map(function (it) {
             var line = it.precio * it.cantidad;
@@ -146,9 +251,11 @@
                 .filter(Boolean).join(' · ');
             var imgSrc = String(it.imagen1 || '').trim();
             var esImg = /^(https?:|data:|\/|\.\/|\.\.\/)/i.test(imgSrc) ||
-                /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(imgSrc);
+                /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(imgSrc) ||
+                /^\d+$/.test(String(it.id || '').trim());
             var media = esImg
-                ? '<img class="checkout-line-img" src="' + escapeHtml(imgSrc) + '" alt="' + escapeHtml(it.nombre) + '" loading="lazy">'
+                ? '<img class="checkout-line-img" alt="' + escapeHtml(it.nombre) + '" loading="lazy" data-checkout-img="1" data-checkout-src="' +
+                    encodeURIComponent(imgSrc) + '" data-checkout-id="' + escapeHtml(it.id) + '">'
                 : '<div class="checkout-line-img-fallback" aria-hidden="true"></div>';
             return (
                 '<article class="checkout-line">' +
@@ -189,6 +296,8 @@
         var html = htmlLineasPedido(items);
         list.innerHTML = html;
         if (mobileItems) mobileItems.innerHTML = html;
+        cablearImagenesCheckout(list);
+        if (mobileItems) cablearImagenesCheckout(mobileItems);
 
         if (subEl) subEl.textContent = '$' + formatearPrecio(subtotal);
         if (el('checkoutMobileSubtotal')) el('checkoutMobileSubtotal').textContent = '$' + formatearPrecio(subtotal);

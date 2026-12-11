@@ -1538,8 +1538,82 @@ function escapeHtml(s) {
 function srcImagenSegura(src) {
     var s = String(src || '').trim();
     if (!s || /[\s"'<>]/.test(s) || /^(javascript|data):/i.test(s)) return '';
-    if (/^https?:\/\//i.test(s) || s.charAt(0) === '/' || /^[a-z0-9_./-]+$/i.test(s)) return s;
+    if (/^https?:\/\//i.test(s) || s.charAt(0) === '/') return s;
+    // Rutas relativas (hombre/291.webp) con o sin ?v=
+    if (/^[a-z0-9_./-]+(\?[a-z0-9_=&%-]*)?$/i.test(s)) return s;
     return '';
+}
+
+/** Misma cadena de extensiones que el catálogo (avif/webp/jpeg) para carrito y miniaturas. */
+function cargarImagenConCandidatos(img, fuente, opciones) {
+    if (!img) return;
+    opciones = opciones || {};
+    var fuenteLimpia = String(fuente || '').trim();
+    var id = String(opciones.productId != null ? opciones.productId : '').trim();
+    if (!/^\d+$/.test(id)) {
+        var m = fuenteLimpia.match(/(\d+)(?:\.\d+)?\.(?:webp|jpe?g|png|gif|avif)(?:\?|$)/i);
+        if (m) id = m[1];
+    }
+    var contenedor = {
+        dataset: {
+            productId: /^\d+$/.test(id) ? id : '',
+            productCategoria: opciones.categoria || 'Hombre',
+            alt: opciones.alt || ''
+        }
+    };
+    var candidatos = candidatosImagenProducto(contenedor, fuenteLimpia, 1);
+    if (!candidatos.length && /^\d+$/.test(id)) {
+        var carpeta = (opciones.categoria === 'Mujer') ? 'mujer' : 'hombre';
+        candidatos = candidatosImagen(carpeta + '/' + id + '.webp');
+    }
+    if (!candidatos.length) {
+        if (typeof opciones.onFail === 'function') opciones.onFail();
+        return;
+    }
+    var i = 0;
+    var probe = new Image();
+    var timer = null;
+    var vivo = true;
+    function cleanup() {
+        if (timer) {
+            clearTimeout(timer);
+            timer = null;
+        }
+        probe.onload = null;
+        probe.onerror = null;
+    }
+    function fallar() {
+        if (!vivo) return;
+        vivo = false;
+        cleanup();
+        if (typeof opciones.onFail === 'function') opciones.onFail();
+    }
+    function aplicar(url) {
+        if (!vivo) return;
+        vivo = false;
+        cleanup();
+        img.onerror = function () {
+            if (typeof opciones.onFail === 'function') opciones.onFail();
+        };
+        img.src = url;
+    }
+    function next() {
+        if (!vivo) return;
+        cleanup();
+        if (i >= candidatos.length) {
+            fallar();
+            return;
+        }
+        var url = candidatos[i++];
+        timer = setTimeout(function () { next(); }, 700);
+        probe.onload = function () {
+            if (probe.naturalWidth > 0) aplicar(url);
+            else next();
+        };
+        probe.onerror = next;
+        probe.src = url;
+    }
+    next();
 }
 
 function obtenerCarrito() {
@@ -1701,12 +1775,13 @@ function renderizarCarrito() {
     carrito.forEach(item => {
         const itemDiv = document.createElement('div');
         itemDiv.className = 'cart-item';
-        
-        const imagenSegura = srcImagenSegura(item.imagen1);
-        const imagenHTML = esRutaImagen(item.imagen1) && imagenSegura
-            ? `<img src="${escapeHtml(imagenSegura)}" alt="${escapeHtml(item.nombre)}" class="cart-item-image" loading="lazy">`
+
+        const fuenteImg = String(item.imagen1 || '').trim();
+        const puedeIntentarImg = esRutaImagen(fuenteImg) || /^\d+$/.test(String(item.id || '').trim());
+        const imagenHTML = puedeIntentarImg
+            ? `<img alt="${escapeHtml(item.nombre)}" class="cart-item-image" loading="lazy" data-cart-img="1">`
             : `<div class="cart-item-image" style="display: flex; align-items: center; justify-content: center; font-size: 2rem;">🛍️</div>`;
-        
+
         const subtotal = item.precio * item.cantidad;
         total += subtotal;
         const colorItem = item.color || '';
@@ -1720,6 +1795,22 @@ function renderizarCarrito() {
             </div>
             <button class="remove-item-btn" data-cart-remove data-id="${escapeHtml(item.id)}" data-talla="${escapeHtml(item.talla)}" data-color="${escapeHtml(colorItem)}" aria-label="Eliminar">×</button>
         `;
+
+        const imgCart = itemDiv.querySelector('img[data-cart-img]');
+        if (imgCart) {
+            cargarImagenConCandidatos(imgCart, fuenteImg, {
+                productId: item.id,
+                categoria: item.categoria || 'Hombre',
+                alt: item.nombre,
+                onFail: function () {
+                    var ph = document.createElement('div');
+                    ph.className = 'cart-item-image';
+                    ph.style.cssText = 'display: flex; align-items: center; justify-content: center; font-size: 2rem;';
+                    ph.textContent = '\uD83D\uDECD\uFE0F';
+                    if (imgCart.parentNode) imgCart.parentNode.replaceChild(ph, imgCart);
+                }
+            });
+        }
 
         cartItems.appendChild(itemDiv);
     });
