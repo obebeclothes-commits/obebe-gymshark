@@ -81,62 +81,6 @@
             '<select id="' + id + '" class="admin-venta-pago-select">' + opts + '</select></div>';
     }
 
-    function htmlPrendaRow(p, idx) {
-        p = p || {};
-        var Ui = global.ObebeAdminCamposUi;
-        return '<div class="admin-apartado-prenda-row" data-prenda-idx="' + idx + '">' +
-            '<input type="hidden" class="admin-ap-prenda-pid" value="' + esc(p.id || '') + '">' +
-            '<input type="hidden" class="admin-ap-prenda-entregada" value="' + (p.entregada ? '1' : '0') + '">' +
-            '<input type="hidden" class="admin-ap-prenda-invid" value="' + esc(p.inventarioId || '') + '">' +
-            '<input type="hidden" class="admin-ap-prenda-filasheet" value="' + esc(p.filaSheet || '') + '">' +
-            '<div class="admin-field admin-ap-field-ref"><label>Ref</label>' +
-            '<input type="text" class="admin-ap-prenda-ref" inputmode="numeric" value="' +
-            esc(p.ref || ObebeAdminData.refParaArticulo(p) || '') + '" placeholder="Ref"></div>' +
-            '<div class="admin-field admin-field-grow admin-ap-field-nombre"><label>Nombre</label>' +
-            '<input type="text" class="admin-ap-prenda-nombre" value="' + esc(p.nombre) + '" placeholder="Prenda…">' +
-            (String(p.inventarioId || '').trim() || parseInt(p.filaSheet, 10) > 0
-                ? ''
-                : '<span class="admin-muted-text admin-ap-generico-hint">Genérico. Con Inv. lo cambias por uno del stock.</span>') +
-            '</div>' +
-            '<div class="admin-field admin-field-select-otro"><label>Marca</label>' +
-            (Ui ? Ui.htmlSelectConOtro({
-                lista: Ui.MARCAS_APARTADO,
-                valor: p.marca,
-                selectClass: 'admin-ap-prenda-marca-select',
-                otroClass: 'admin-ap-prenda-marca-otro',
-                otroPlaceholder: 'Otra marca…'
-            }) : '') + '</div>' +
-            '<div class="admin-field admin-field-select-otro"><label>Color</label>' +
-            (Ui ? Ui.htmlSelectConOtro({
-                lista: Ui.COLORES_APARTADO,
-                valor: p.color,
-                selectClass: 'admin-ap-prenda-color-select',
-                otroClass: 'admin-ap-prenda-color-otro',
-                otroPlaceholder: 'Otro color…'
-            }) : '') + '</div>' +
-            '<div class="admin-field admin-field-talla admin-field-select-otro"><label>Talla</label>' +
-            (Ui ? Ui.htmlSelectConOtro({
-                lista: Ui.TALLAS_APARTADO,
-                valor: p.talla,
-                selectClass: 'admin-ap-prenda-talla-select',
-                otroClass: 'admin-ap-prenda-talla-otro',
-                otroPlaceholder: 'Otra talla…'
-            }) : '') + '</div>' +
-            '<div class="admin-ap-prenda-tail">' +
-            '<div class="admin-field admin-field-narrow"><label>Precio</label>' +
-            '<input type="text" class="admin-ap-prenda-precio" inputmode="decimal" maxlength="5" value="' +
-            (p.precio != null && p.precio !== '' ? esc(String(p.precio)) : '') + '" placeholder="0"' +
-            (String(p.inventarioId || '').trim() || parseInt(p.filaSheet, 10) > 0 ? ' readonly tabindex="-1"' : '') +
-            '></div>' +
-            '<div class="admin-field admin-field-narrow"><label>Cant.</label>' +
-            '<input type="number" min="1" class="admin-ap-prenda-cant" value="' +
-            (p.cantidad != null ? esc(String(p.cantidad)) : '1') + '"></div>' +
-            '<div class="admin-ap-prenda-inv-col">' +
-            '<button type="button" class="admin-btn admin-btn-ghost admin-ap-prenda-inv" title="Vincular inventario">Inv.</button></div>' +
-            '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm admin-ap-prenda-quitar" title="Quitar prenda">×</button>' +
-            '</div></div>';
-    }
-
     function urlThumbFilaApartado(r) {
         var url = '';
         if (r && esEarlyFilaApartado(r) && ObebeAdminData.urlsFotosTiendaObebe) {
@@ -228,34 +172,41 @@
             })() + '"' +
             (parseInt(p.stockMax, 10) > 0 ? ' max="' + parseInt(p.stockMax, 10) + '" data-max="' + parseInt(p.stockMax, 10) + '"' : '') +
             '></div>' +
-            '<button type="button" class="admin-btn admin-btn-danger admin-btn-compact admin-ap-prenda-quitar">Quitar</button>' +
+            '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm admin-ap-prenda-quitar" title="Quitar">×</button>' +
             '</div>' +
             '</div>';
     }
 
     function htmlLineaPrenda(p, idx) {
         var fila = buscarFilaDePrenda(p);
-        var ligado = !!(p && (String(p.inventarioId || '').trim() || parseInt(p.filaSheet, 10) > 0));
-        if (ligado && (fila || p.inventarioId || p.filaSheet || p.ref)) {
-            var base = fila
-                ? prendaInventarioDesdeFila(fila, p)
-                : {
-                    id: p.id || '',
-                    entregada: !!p.entregada,
-                    nombre: p.nombre || '',
-                    marca: p.marca || '',
-                    color: p.color || '',
-                    talla: p.talla || '',
-                    ref: p.ref || '',
-                    inventarioId: p.inventarioId || '',
-                    filaSheet: p.filaSheet || '',
-                    precio: p.precio,
-                    cantidad: p.cantidad,
-                    imagenUrl: ''
-                };
-            return htmlPrendaInventario(base, idx);
+        if (fila) {
+            return htmlPrendaInventario(prendaInventarioDesdeFila(fila, {
+                id: p.id,
+                entregada: p.entregada,
+                cantidad: p.cantidad,
+                nombre: fila.nombre,
+                marca: fila.marca,
+                color: fila.color,
+                talla: fila.talla,
+                ref: fila.ref,
+                inventarioId: ObebeAdminData.idFilaInventario(fila),
+                filaSheet: fila.filaSheet,
+                precio: precioSugeridoFila(fila)
+            }), idx);
         }
-        return htmlPrendaRow(p, idx);
+        return htmlPrendaInventario({
+            id: p.id || '',
+            entregada: !!p.entregada,
+            nombre: p.nombre || '',
+            marca: p.marca || '',
+            color: p.color || '',
+            talla: p.talla || '',
+            ref: p.ref || '',
+            inventarioId: '',
+            filaSheet: '',
+            precio: p.precio,
+            cantidad: p.cantidad || 1
+        }, idx);
     }
 
     function htmlBuscadorPrendas(inputId, listaId) {
@@ -338,11 +289,8 @@
             return coincideBusquedaApartado(r, q);
         }).slice(0, 8);
         listaEl._hits = hits;
-        var generico = '<button type="button" class="admin-ap-inv-pick admin-ap-generico" data-ap-generico="1">' +
-            '<span class="admin-ap-inv-pick-text"><strong>Artículo genérico</strong>' +
-            ' <span class="admin-muted-text">«' + esc(q) + '» · luego lo cambias por uno del stock</span></span></button>';
         if (!hits.length) {
-            listaEl.innerHTML = generico;
+            listaEl.innerHTML = '<p class="admin-muted-text">No está en el inventario. Regístralo en Inventario y después asígnalo aquí.</p>';
             return;
         }
         listaEl.innerHTML = hits.map(function (r, i) {
@@ -354,25 +302,7 @@
                 ' <strong>' + esc(r.nombre) + '</strong>' +
                 ' <span class="admin-muted-text">' + esc(r.talla) + ' · ' + esc(r.color) +
                 ' · ' + esc(stockLbl) + '</span></span></button>';
-        }).join('') + generico;
-    }
-
-    function agregarGenericoApartado(rowsEl, texto) {
-        var q = String(texto || '').replace(/^#/, '').trim();
-        if (!q || !rowsEl) return;
-        var esRef = /^\d+$/.test(q);
-        var idx = rowsEl.querySelectorAll('.admin-apartado-prenda-row').length;
-        rowsEl.insertAdjacentHTML('beforeend', htmlPrendaRow({
-            nombre: esRef ? ('Ref ' + q) : q,
-            ref: esRef ? parseInt(q, 10) : 0,
-            marca: '',
-            color: '',
-            talla: '',
-            precio: '',
-            cantidad: 1,
-            generico: true
-        }, idx));
-        if (global.ObebeAdminCamposUi) global.ObebeAdminCamposUi.bindSelectOtros(rowsEl);
+        }).join('');
     }
 
     function bindBuscadorPrendas(inputId, listaId, rowsId, onCambio) {
@@ -385,14 +315,6 @@
             pintarBusquedaApartado(input, lista);
         });
         lista.addEventListener('click', function (ev) {
-            if (ev.target.closest('[data-ap-generico]')) {
-                agregarGenericoApartado(rows, input.value);
-                input.value = '';
-                lista.innerHTML = '';
-                lista._hits = [];
-                if (onCambio) onCambio();
-                return;
-            }
             var btn = ev.target.closest('[data-ap-hit]');
             if (!btn) return;
             var fila = (lista._hits || [])[parseInt(btn.getAttribute('data-ap-hit'), 10)];
@@ -461,6 +383,18 @@
                     return n;
                 })()
             };
+            var filaItem = buscarFilaDePrenda(item);
+            if (filaItem) {
+                item.nombre = filaItem.nombre || item.nombre;
+                item.marca = filaItem.marca || '';
+                item.color = filaItem.color || '';
+                item.talla = filaItem.talla || '';
+                item.ref = parseInt(filaItem.ref, 10) || item.ref;
+                item.inventarioId = ObebeAdminData.idFilaInventario(filaItem) || item.inventarioId;
+                item.filaSheet = filaItem.filaSheet || item.filaSheet;
+                var catItem = precioSugeridoFila(filaItem);
+                if (catItem > 0) item.precio = catItem;
+            }
             var pid = ((row.querySelector('.admin-ap-prenda-pid') || {}).value || '').trim();
             if (pid) item.id = pid;
             out.push(item);
@@ -537,11 +471,17 @@
         return !!(global.ObebeAdminData && ObebeAdminData.buscarFilaInventarioApartado(p));
     }
 
+    function prendaLigadaInventario(p) {
+        if (!p) return false;
+        if (String(p.inventarioId || '').trim() || parseInt(p.filaSheet, 10) > 0) return true;
+        return !!buscarFilaDePrenda(p);
+    }
+
     function etiquetaEstadoPrenda(p) {
-        if (p && (String(p.inventarioId || '').trim() || parseInt(p.filaSheet, 10) > 0)) {
+        if (prendaLigadaInventario(p)) {
             return '<span class="admin-tag admin-tag-ok">En apartado</span>';
         }
-        return '<span class="admin-tag admin-tag-muted">Genérico</span>';
+        return '<span class="admin-tag admin-tag-muted">Sin inventario</span>';
     }
 
     function esEarlyFilaApartado(r) {
@@ -599,21 +539,21 @@
         var rows = prendas.map(function (p) {
             var qty = p.cantidad > 0 ? p.cantidad : 1;
             var filaVista = buscarFilaDePrenda(p);
+            var nombreVista = (filaVista && filaVista.nombre) || p.nombre;
+            var marcaVista = (filaVista && filaVista.marca) || p.marca;
+            var colorVista = (filaVista && filaVista.color) || p.color;
+            var tallaVista = (filaVista && filaVista.talla) || p.talla;
             var precioN = p.precio;
             if (filaVista) {
                 var catVista = precioSugeridoFila(filaVista);
                 if (catVista > 0) precioN = catVista;
             }
             var precioLbl = precioN > 0 ? fmt(precioN) + (qty > 1 ? ' ×' + qty : '') : '—';
-            var refN = parseInt(p.ref, 10) || 0;
-            if (!refN) {
-                var filaRef = buscarFilaDePrenda(p);
-                refN = filaRef ? (parseInt(filaRef.ref, 10) || 0) : 0;
-            }
+            var refN = filaVista ? (parseInt(filaVista.ref, 10) || 0) : (parseInt(p.ref, 10) || 0);
             var refHtml = refN ? ObebeAdminData.htmlRef(refN) + ' ' : '';
-            return '<tr><td><span class="admin-ap-prenda-nombre-cell" title="' + esc(p.nombre) + '">' +
-                refHtml + esc(p.nombre) + '</span></td><td>' + esc(p.marca) + '</td>' +
-                '<td>' + esc(p.color) + '</td><td>' + esc(p.talla) + '</td>' +
+            return '<tr><td><span class="admin-ap-prenda-nombre-cell" title="' + esc(nombreVista) + '">' +
+                refHtml + esc(nombreVista) + '</span></td><td>' + esc(marcaVista) + '</td>' +
+                '<td>' + esc(colorVista) + '</td><td>' + esc(tallaVista) + '</td>' +
                 '<td>' + precioLbl + '</td>' +
                 '<td>' + etiquetaEstadoPrenda(p) + '</td></tr>';
         }).join('');
@@ -654,16 +594,17 @@
         var pct = pctPagado(ap);
         var st = ObebeApartadosStore.estadoCalculado(ap);
         var acciones = '';
-        var btnAbono = '';
         if (st === 'activo') {
             acciones = '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-ap-editar="' + esc(ap.id) +
                 '">Editar apartado</button> ';
-            btnAbono = '<button type="button" class="admin-btn admin-btn-primary admin-btn-sm admin-ap-btn-abono" data-ap-abono="' +
-                esc(ap.id) + '">Registrar abono</button>';
         } else if (st === 'completado') {
             acciones = '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-ap-desliquidar="' + esc(ap.id) + '">Desliquidar</button>';
         }
         acciones += ' <button type="button" class="admin-btn admin-btn-danger admin-btn-sm" data-ap-borrar="' + esc(ap.id) + '">Eliminar</button>';
+        if (st === 'activo') {
+            acciones += ' <button type="button" class="admin-btn admin-btn-primary admin-btn-sm admin-ap-btn-abono" data-ap-abono="' +
+                esc(ap.id) + '">Registrar abono</button>';
+        }
         return '<article class="admin-apartado-card" data-ap-id="' + esc(ap.id) + '">' +
             '<details class="admin-apartado-details">' +
             '<summary class="admin-apartado-summary">' +
@@ -680,8 +621,8 @@
             '<div class="admin-apartado-progress" aria-hidden="true"><div class="admin-apartado-progress-fill" style="width:' + pct + '%"></div></div>' +
             '<div class="admin-apartado-card-body">' +
             '<div class="admin-apartado-col"><h4>Prendas</h4>' + htmlPrendasTabla(ap) + '</div>' +
-            '<div class="admin-apartado-col"><div class="admin-ap-col-head"><h4>Abonos</h4>' + btnAbono +
-            '</div>' + htmlPagosLista(ap) + '</div></div>' +
+            '<div class="admin-apartado-col"><div class="admin-ap-col-head"><h4>Abonos</h4></div>' +
+            htmlPagosLista(ap) + '</div></div>' +
             (ap.notas ? '<p class="admin-apartado-notas"><span class="admin-muted-text">Notas:</span> ' + esc(ap.notas) + '</p>' : '') +
             '<div class="admin-apartado-card-actions">' + acciones + '</div></div></details></article>';
     }
@@ -1007,11 +948,6 @@
             if (cant && !String(cant.value || '').trim()) cant.value = '1';
         });
         document.getElementById('adminApartadoEditPrendasRows').addEventListener('click', function (ev) {
-            var invBtn = ev.target.closest('.admin-ap-prenda-inv');
-            if (invBtn) {
-                abrirInventarioPicker(invBtn.closest('.admin-apartado-prenda-row'));
-                return;
-            }
             var btn = ev.target.closest('.admin-ap-prenda-quitar');
             if (!btn) return;
             quitarPrendaRow(btn.closest('.admin-apartado-prenda-row'));
@@ -1077,6 +1013,11 @@
         var sinPrecio = prendas.some(function (p) { return !(p.precio > 0); });
         if (sinPrecio) {
             if (err) err.textContent = 'Cada prenda debe tener precio mayor a 0.';
+            return;
+        }
+        var sinInvEdit = prendas.filter(function (p) { return !prendaLigadaInventario(p); });
+        if (sinInvEdit.length) {
+            if (err) err.textContent = 'Quita «' + sinInvEdit[0].nombre + '». Solo se apartan artículos del inventario.';
             return;
         }
         var pagado = ObebeApartadosStore.totalPagado(ap);
@@ -1501,11 +1442,6 @@
         }
 
         document.getElementById('adminApartadoPrendasRows').addEventListener('click', function (ev) {
-            var invBtn = ev.target.closest('.admin-ap-prenda-inv');
-            if (invBtn) {
-                abrirInventarioPicker(invBtn.closest('.admin-apartado-prenda-row'));
-                return;
-            }
             var btn = ev.target.closest('.admin-ap-prenda-quitar');
             if (!btn) return;
             quitarPrendaRow(btn.closest('.admin-apartado-prenda-row'));
@@ -1535,6 +1471,11 @@
             var sinPrecio = prendas.some(function (p) { return !(p.precio > 0); });
             if (sinPrecio) {
                 if (err) err.textContent = 'Cada prenda debe tener precio mayor a 0.';
+                return;
+            }
+            var sinInv = prendas.filter(function (p) { return !prendaLigadaInventario(p); });
+            if (sinInv.length) {
+                if (err) err.textContent = 'Quita «' + sinInv[0].nombre + '». Solo se apartan artículos del inventario.';
                 return;
             }
             var anticipo = ObebeApartadosStore.parseMonto((document.getElementById('adminApartadoAnticipoMonto') || {}).value);
@@ -1691,7 +1632,7 @@
                 var idD = del.getAttribute('data-ap-borrar');
                 ObebeAdminDialog.confirm({
                     title: '¿Estás seguro?',
-                    message: 'Se elimina de este panel y de la copia en línea. Las ventas de abonos se mantienen.',
+                    message: 'Se elimina el apartado y también sus abonos en Ventas. La prenda regresa al stock.',
                     confirmText: 'Sí, eliminar',
                     cancelText: 'Volver',
                     variant: 'danger',
@@ -1699,21 +1640,35 @@
                 }).then(function (ok) {
                     if (!ok) return;
                     var apDel = ObebeApartadosStore.getById(idD);
-                    var stockP = (apDel && ObebeAdminData.aplicarStockApartado)
-                        ? ObebeAdminData.aplicarStockApartado(apDel.prendas || [], [])
-                        : Promise.resolve({ ok: true });
-                    stockP.then(function (res) {
-                        if (!res || res.ok === false) {
+                    var ventasP = (apDel && ObebeAdminData.eliminarAbonosDeApartado)
+                        ? ObebeAdminData.eliminarAbonosDeApartado(apDel)
+                        : Promise.resolve({ ok: true, deleted: 0 });
+                    ventasP.then(function (vres) {
+                        if (!vres || vres.ok === false) {
                             ObebeAdminDialog.alert({
                                 title: 'No se pudo eliminar',
-                                message: (res && res.error) || 'No se pudo devolver el stock.',
+                                message: (vres && vres.error) || 'No se pudieron quitar los abonos de Ventas.',
                                 confirmText: 'Listo'
                             });
                             return;
                         }
-                        ObebeApartadosStore.removeApartado(idD);
-                        if (typeof mount._onInventarioActualizado === 'function') mount._onInventarioActualizado();
-                        pintarLista();
+                        var stockP = (apDel && ObebeAdminData.aplicarStockApartado)
+                            ? ObebeAdminData.aplicarStockApartado(apDel.prendas || [], [])
+                            : Promise.resolve({ ok: true });
+                        stockP.then(function (res) {
+                            if (!res || res.ok === false) {
+                                ObebeAdminDialog.alert({
+                                    title: 'No se pudo eliminar',
+                                    message: (res && res.error) || 'No se pudo devolver el stock.',
+                                    confirmText: 'Listo'
+                                });
+                                return;
+                            }
+                            ObebeApartadosStore.removeApartado(idD);
+                            if (typeof mount._onInventarioActualizado === 'function') mount._onInventarioActualizado();
+                            if (typeof mount._onVentasActualizada === 'function') mount._onVentasActualizada();
+                            pintarLista();
+                        });
                     });
                 });
             }

@@ -457,10 +457,26 @@
             });
         }
 
+        function pintarLineasServidor(lineas) {
+            if (!lineas || !lineas.length) return;
+            ['checkoutItems', 'checkoutMobileSummaryItems'].forEach(function (id) {
+                var box = el(id);
+                if (!box) return;
+                var prices = box.querySelectorAll('.checkout-line-price');
+                lineas.forEach(function (ln, i) {
+                    if (!prices[i]) return;
+                    var qty = Math.max(1, parseInt(ln.cantidad, 10) || 1);
+                    var unit = Number(ln.precio) || 0;
+                    prices[i].textContent = '$' + formatearPrecio(unit * qty);
+                });
+            });
+        }
+
         function pintarTotalesServidor(data) {
             var subTxt = '$' + formatearPrecio(data.subtotal);
             var envioTxt = '$' + formatearPrecio(data.envio);
             var totalTxt = '$' + formatearPrecio(data.total);
+            pintarLineasServidor(data.lineas);
             if (el('checkoutSubtotal')) el('checkoutSubtotal').textContent = subTxt;
             if (el('checkoutShipping')) el('checkoutShipping').textContent = envioTxt;
             if (el('checkoutGrand')) el('checkoutGrand').textContent = totalTxt;

@@ -6147,6 +6147,8 @@ body.admin-mayoreo-envio-lock {
 
 .admin-apartado-card-actions .admin-ap-btn-abono {
     order: 2;
+    width: auto;
+    flex: 0 0 auto;
 }
 
 .admin-apartado-prendas-wrap .admin-table-compact td:first-child,

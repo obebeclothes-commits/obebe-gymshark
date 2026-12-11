@@ -174,7 +174,6 @@ function precioUnitario(
   const retail = parseMoney(celda(celdas, IDX.precio));
   const p20 = parseMoney(celda(celdas, IDX.precioMayoreo20));
   const p50 = parseMoney(celda(celdas, IDX.precioMayoreo50));
-  const tieneMayoreo = flagSi(celda(celdas, IDX.mayoreoFlag)) || p20 > 0 || p50 > 0;
   const ofertaRaw = celda(celdas, IDX.ofertaSemanal);
   const ofertaSheet = parseMoney(ofertaRaw);
   const oferta =
@@ -190,20 +189,18 @@ function precioUnitario(
   if (totalPiezas >= 20 && p20 > 0) {
     return { unitPesos: p20, retailPesos: retail, regla: "mayoreo20" };
   }
-  if (tieneMayoreo && (p20 > 0 || p50 > 0)) {
-    // Tiene precio +20/+50 pero no alcanza umbral → retail
-    if (oferta > 0 && oferta < retail) {
+  // 10% solo desde 20 piezas y solo si el artículo no tiene precio de mayoreo propio.
+  if (totalPiezas >= 20 && retail > 0 && !(p20 > 0 || p50 > 0)) {
+    const diez = Math.round(retail * FACTOR_10OFF * 100) / 100;
+    if (oferta > 0 && oferta < retail && oferta <= diez) {
       return { unitPesos: oferta, retailPesos: retail, regla: "oferta" };
     }
-    return { unitPesos: retail, retailPesos: retail, regla: "retail" };
+    if (diez > 0 && diez < retail) {
+      return { unitPesos: diez, retailPesos: retail, regla: "10off" };
+    }
   }
-  // Sin mayoreo tabular: 10% off si hay ≥1 pieza (regla online), oferta gana si es menor
-  const diez = retail > 0 ? Math.round(retail * FACTOR_10OFF * 100) / 100 : 0;
-  if (oferta > 0 && oferta < retail && (diez <= 0 || oferta <= diez)) {
+  if (oferta > 0 && oferta < retail) {
     return { unitPesos: oferta, retailPesos: retail, regla: "oferta" };
-  }
-  if (diez > 0 && diez < retail) {
-    return { unitPesos: diez, retailPesos: retail, regla: "10off" };
   }
   return { unitPesos: retail, retailPesos: retail, regla: "retail" };
 }

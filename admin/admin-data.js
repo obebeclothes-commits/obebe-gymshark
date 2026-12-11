@@ -6034,6 +6034,79 @@
         });
     }
 
+    function idsVentasAbonosApartado(apartado) {
+        apartado = apartado || {};
+        var ids = {};
+        var usados = {};
+        if (global.ObebeApartadosStore && ObebeApartadosStore.getAll) {
+            ObebeApartadosStore.getAll().forEach(function (ap) {
+                if (!ap || ap.id === apartado.id) return;
+                (ap.pagos || []).forEach(function (p) {
+                    var otro = parseInt(p && p.ventaId, 10);
+                    if (otro) usados[otro] = true;
+                });
+            });
+        }
+        var pagos = apartado.pagos || [];
+        var sueltos = [];
+        pagos.forEach(function (p) {
+            var id = parseInt(p && p.ventaId, 10);
+            if (id) ids[id] = true;
+            else sueltos.push(p);
+        });
+        var nombre = norm(resumenApartadoParaVenta(apartado).nombre);
+        var cli = norm(apartado.cliente);
+        sueltos.forEach(function (p) {
+            var monto = parseNum(p.monto);
+            var fecha = norm(p.fechaRaw);
+            var hit = (estado.ventas || []).find(function (v) {
+                if (!v || norm(v.tipo) !== 'apartado') return false;
+                var vid = parseInt(v.filaSheet, 10);
+                if (!vid || ids[vid] || usados[vid]) return false;
+                if (cli && norm(v.cliente) !== cli) return false;
+                if (nombre && norm(v.nombre) !== nombre) return false;
+                if (Math.abs(parseNum(v.precio) - monto) >= 0.01) return false;
+                return !fecha || norm(v.fechaRaw) === fecha;
+            });
+            if (hit) ids[parseInt(hit.filaSheet, 10)] = true;
+        });
+        return Object.keys(ids).map(function (k) { return parseInt(k, 10); }).filter(function (n) { return n > 0; });
+    }
+
+    function eliminarAbonosDeApartado(apartado) {
+        var ids = idsVentasAbonosApartado(apartado);
+        if (!ids.length) return Promise.resolve({ ok: true, deleted: 0 });
+        var chain = Promise.resolve();
+        var deleted = 0;
+        var error = '';
+        ids.forEach(function (id) {
+            chain = chain.then(function () {
+                if (error) return null;
+                return eliminarVentaLinea(id, { ajustarStock: false }).then(function (res) {
+                    if (!res || res.ok === false) {
+                        var msg = (res && res.error) || '';
+                        if (/no encontrada/i.test(msg)) return null;
+                        error = msg || 'No se pudo quitar un abono de ventas.';
+                        return null;
+                    }
+                    deleted += 1;
+                    return null;
+                }, function (err) {
+                    var msg = (err && err.message) || String(err || '');
+                    if (/no encontrada/i.test(msg)) return null;
+                    error = msg || 'No se pudo quitar un abono de ventas.';
+                    return null;
+                });
+            });
+        });
+        return chain.then(function () {
+            if (error) return { ok: false, error: error, deleted: deleted };
+            return { ok: true, deleted: deleted };
+        }).catch(function (e) {
+            return { ok: false, error: (e && e.message) || String(e), deleted: deleted };
+        });
+    }
+
     function tsOrdenVenta(v) {
         var raw = String((v && v.fechaRaw) || '').trim();
         var m = raw.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
@@ -6239,6 +6312,7 @@
         crearVentaLineaManual: crearVentaLineaManual,
         registrarAbonoApartado: registrarAbonoApartado,
         editarAbonoApartado: editarAbonoApartado,
+        eliminarAbonosDeApartado: eliminarAbonosDeApartado,
         resumenApartadoParaVenta: resumenApartadoParaVenta,
         buscarFilaInventarioApartado: buscarFilaInventarioApartado,
         recibirPrendaApartadoEnInventario: recibirPrendaApartadoEnInventario,
