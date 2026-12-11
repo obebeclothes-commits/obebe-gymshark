@@ -536,37 +536,40 @@ function obtenerProductosOfertaSemanal(limite) {
     return recolectarOfertasSemanalesIntercaladas(max);
 }
 
-function precioVigenteProducto(producto) {
-    if (esModoMayoreo50() && esProductoMayoreo50(producto)) {
-        return Number(producto.precioMayoreo50);
-    }
-    if (esModoMayoreo() && producto && producto.mayoreo && Number(producto.precioMayoreo) > 0) {
-        return Number(producto.precioMayoreo);
-    }
-    if (esProductoOfertaSemanal(producto)) {
-        var oferta = precioOfertaSemanalProducto(producto);
-        if (oferta > 0) return oferta;
-    }
-    return Number(producto && producto.precio) || 0;
+function precioRebajadoProducto(producto) {
+    if (!esProductoOfertaSemanal(producto)) return 0;
+    var oferta = precioOfertaSemanalProducto(producto);
+    var retail = Number(producto && producto.precio) || 0;
+    if (oferta > 0 && (retail <= 0 || oferta < retail)) return oferta;
+    return 0;
 }
 
-/** Precio que se cobra. +20 y +50 solo al llegar a esas piezas; con menos, el precio original. */
+function precioVigenteProducto(producto) {
+    var base = Number(producto && producto.precio) || 0;
+    if (esModoMayoreo50() && esProductoMayoreo50(producto)) {
+        base = Number(producto.precioMayoreo50);
+    } else if (esModoMayoreo() && producto && producto.mayoreo && Number(producto.precioMayoreo) > 0) {
+        base = Number(producto.precioMayoreo);
+    }
+    var rebaja = precioRebajadoProducto(producto);
+    if (rebaja > 0 && (base <= 0 || rebaja < base)) return rebaja;
+    return base;
+}
+
+/** Precio que se cobra. +20 y +50 solo al llegar a esas piezas. Si la rebaja es más baja, se cobra la rebaja. */
 function precioCobroProducto(producto, totalPiezas) {
     producto = producto || {};
     var piezas = Math.max(0, parseInt(totalPiezas, 10) || 0);
     var retail = Number(producto.precio) || 0;
     var p20 = Number(producto.precioMayoreo) > 0 ? Number(producto.precioMayoreo) : 0;
     var p50 = Number(producto.precioMayoreo50) > 0 ? Number(producto.precioMayoreo50) : 0;
-    if (piezas >= 50 && p50 > 0) return p50;
-    if (piezas >= 20 && p20 > 0) return p20;
-    if (piezas >= 20 && retail > 0 && !(p20 > 0 || p50 > 0)) {
-        return Math.round(retail * 0.9);
-    }
-    if (esProductoOfertaSemanal(producto)) {
-        var oferta = precioOfertaSemanalProducto(producto);
-        if (oferta > 0 && (retail <= 0 || oferta < retail)) return oferta;
-    }
-    return retail;
+    var tier = retail;
+    if (piezas >= 50 && p50 > 0) tier = p50;
+    else if (piezas >= 20 && p20 > 0) tier = p20;
+    else if (piezas >= 20 && retail > 0 && !(p20 > 0 || p50 > 0)) tier = Math.round(retail * 0.9);
+    var rebaja = precioRebajadoProducto(producto);
+    if (rebaja > 0 && (tier <= 0 || rebaja < tier)) return rebaja;
+    return tier;
 }
 
 function camposPrecioItem(item) {
@@ -1581,7 +1584,7 @@ function agregarAlCarrito(producto, opciones) {
         console.warn('[carrito] Producto sin inventarioFilaId; se usará fallback id+talla+color.', producto && producto.nombre);
     }
 
-    let carrito = obtenerCarrito();
+    var carrito = obtenerCarrito();
     const colorProducto = producto.color || '';
 
     const cantidadEnCarrito = carrito.reduce(function (sum, item) {
@@ -1623,8 +1626,8 @@ function agregarAlCarrito(producto, opciones) {
         });
     }
 
-    carrito = aplicarPreciosPorPiezas(carrito);
-    guardarCarrito(carrito);
+    var carritoConPrecio = aplicarPreciosPorPiezas(carrito);
+    guardarCarrito(carritoConPrecio);
     actualizarBadgeCarrito();
     renderizarCarrito();
     var cartModal = document.getElementById('cartModal');

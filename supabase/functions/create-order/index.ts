@@ -183,26 +183,26 @@ function precioUnitario(
       ? Math.round(retail * FACTOR_OFERTA * 100) / 100
       : 0;
 
+  let tier = retail;
+  let regla: PrecioCalc["regla"] = "retail";
   if (totalPiezas >= 50 && p50 > 0) {
-    return { unitPesos: p50, retailPesos: retail, regla: "mayoreo50" };
-  }
-  if (totalPiezas >= 20 && p20 > 0) {
-    return { unitPesos: p20, retailPesos: retail, regla: "mayoreo20" };
-  }
-  // 10% solo desde 20 piezas y solo si el artículo no tiene precio de mayoreo propio.
-  if (totalPiezas >= 20 && retail > 0 && !(p20 > 0 || p50 > 0)) {
+    tier = p50;
+    regla = "mayoreo50";
+  } else if (totalPiezas >= 20 && p20 > 0) {
+    tier = p20;
+    regla = "mayoreo20";
+  } else if (totalPiezas >= 20 && retail > 0 && !(p20 > 0 || p50 > 0)) {
     const diez = Math.round(retail * FACTOR_10OFF * 100) / 100;
-    if (oferta > 0 && oferta < retail && oferta <= diez) {
-      return { unitPesos: oferta, retailPesos: retail, regla: "oferta" };
-    }
     if (diez > 0 && diez < retail) {
-      return { unitPesos: diez, retailPesos: retail, regla: "10off" };
+      tier = diez;
+      regla = "10off";
     }
   }
-  if (oferta > 0 && oferta < retail) {
+  // La rebaja gana si es más baja que el precio de mayoreo o el menudeo.
+  if (oferta > 0 && oferta < tier) {
     return { unitPesos: oferta, retailPesos: retail, regla: "oferta" };
   }
-  return { unitPesos: retail, retailPesos: retail, regla: "retail" };
+  return { unitPesos: tier, retailPesos: retail, regla };
 }
 
 function skydropxBase(): string {

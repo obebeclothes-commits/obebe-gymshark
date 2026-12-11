@@ -36,14 +36,17 @@
         var actual = Number(item.precio) || 0;
         var p20 = Number(item.precioMayoreo) || 0;
         var p50 = Number(item.precioMayoreo50) || 0;
+        var rebaja = Number(item.precioOfertaSemanal) || 0;
         if (!p20 && item.esMayoreo && menudeo > 0 && actual > 0 && actual < menudeo - 0.009) p20 = actual;
         var retail = menudeo > 0 ? menudeo : actual;
-        if (piezas >= 50 && p50 > 0) return p50;
-        if (piezas >= 20 && p20 > 0) return p20;
-        if (piezas >= 20 && retail > 0 && !(p20 > 0 || p50 > 0)) return Math.round(retail * 0.9);
-        if (item.esOfertaSemanal && actual > 0 && (retail <= 0 || actual < retail)) return actual;
-        if ((item.esMayoreo || item.mayoreo) && retail > 0 && piezas < 20) return retail;
-        return actual > 0 ? actual : retail;
+        if (!(rebaja > 0) && item.esOfertaSemanal && actual > 0 && actual < retail) rebaja = actual;
+        var tier = retail;
+        if (piezas >= 50 && p50 > 0) tier = p50;
+        else if (piezas >= 20 && p20 > 0) tier = p20;
+        else if (piezas >= 20 && retail > 0 && !(p20 > 0 || p50 > 0)) tier = Math.round(retail * 0.9);
+        else if ((item.esMayoreo || item.mayoreo) && retail > 0 && piezas < 20) tier = retail;
+        if (rebaja > 0 && rebaja < tier) return rebaja;
+        return tier > 0 ? tier : actual;
     }
 
     function itemsCheckout(carrito) {
@@ -62,6 +65,7 @@
                 esMayoreo: !!item.esMayoreo || !!item.mayoreo,
                 mayoreo: !!item.mayoreo || !!item.esMayoreo,
                 esOfertaSemanal: !!item.esOfertaSemanal,
+                precioOfertaSemanal: Number(item.precioOfertaSemanal) || 0,
                 imagen1: item.imagen1 || '',
                 tipo: item.tipo || ''
             };
