@@ -21,8 +21,7 @@
                 { id: 'ventas', label: 'Ventas', live: true },
                 { id: 'apartados', label: 'Apartados', live: true },
                 { id: 'cotizador', label: 'Cotizador', live: true },
-                { id: 'clientes', label: 'Clientes', live: true },
-                { id: 'gastos', label: 'Gastos', live: false }
+                { id: 'clientes', label: 'Clientes', live: true }
             ]
         },
         {
@@ -656,6 +655,7 @@
         ObebeAdminVentasRegistro.renderInto(el, f, {
             editable: true,
             seleccionAlEditar: true,
+            editarEnBuscador: true,
             edicionMayoreo: opcionesEdicionVentasMayoreo(),
             limite: 500,
             getVentas: function () {
@@ -689,6 +689,7 @@
             '<div class="admin-panel-head admin-panel-head--ventas-reg">' +
             '<h3>Registro de ventas</h3>' +
             '<div class="admin-panel-head-actions">' +
+            '<button type="button" class="admin-btn admin-btn-primary admin-vr-edit-buscador" id="adminVrModoEditar">Editar</button>' +
             '<input type="search" class="admin-search" id="adminSearchVentas" placeholder="Buscar artículo, cliente, vendedor…">' +
             '</div></div>' +
             '<div id="adminVentasTable"></div></div>';
@@ -943,13 +944,6 @@
 
     function renderSucursales() {
         elContent.innerHTML = '<div id="adminSucursalesMount" class="admin-sucursales-page"></div>';
-        var syncFilasP = ObebeAdminData.cargarInventario(true).then(function (inv) {
-            if (inv && inv.filas && inv.filas.length) {
-                datosCache.filas = inv.filas;
-                datosCache.resumen = inv.resumen || ObebeAdminData.calcularResumen(inv.filas);
-            }
-        }).catch(function () { /* usar cache */ });
-        syncFilasP.finally(function () {
         ObebeAdminSucursales.mount(document.getElementById('adminSucursalesMount'), {
             getFilas: function () {
                 var st = ObebeAdminData.getEstado();
@@ -978,7 +972,6 @@
                     aplicarInv({ filas: st.filas });
                 });
             }
-        });
         });
     }
 
@@ -1084,6 +1077,7 @@
         ObebeAdminVentasRegistro.renderInto(el, f, {
             editable: ObebeAdminData.edicionVentasHabilitada(),
             seleccionAlEditar: true,
+            editarEnBuscador: true,
             limite: 500,
             getVentas: function () { return f; },
             onChanged: refrescarDatosTrasEditarVenta
@@ -1165,6 +1159,7 @@
             '<div class="admin-panel-head admin-panel-head--ventas-reg">' +
             '<h3>Registro de ventas</h3>' +
             '<div class="admin-panel-head-actions">' +
+            '<button type="button" class="admin-btn admin-btn-primary admin-vr-edit-buscador" id="adminVrModoEditar">Editar</button>' +
             '<input type="search" class="admin-search" id="adminSearchVentas" placeholder="Buscar artículo, cliente, vendedor…">' +
             '</div></div>' +
             '<div id="adminVentasTable"></div></div>';
@@ -1204,7 +1199,7 @@
         if (!datosCache && id !== 'ventas_mayoreo' && id !== 'registrar_venta_mayoreo' &&
             id !== 'dashboard_mayoreo' && id !== 'mayoreo' &&
             id !== 'clientes_mayoreo' && id !== 'pedidos_mayoreo' &&
-            id !== 'compras') {
+            id !== 'compras' && id !== 'cotizador') {
             elContent.innerHTML = '<div class="admin-loading">Cargando…</div>';
             cargarDatos(false).then(function () { renderModulo(id); }).catch(function (err) {
                 elContent.innerHTML = '<div class="admin-banner">' + esc(err.message) + '. Verifica que el Sheet sea público para lectura.</div>';
@@ -1273,18 +1268,6 @@
                     }
                 });
                 break;
-            case 'gastos':
-                ObebeAdminGastos.mount(elContent, {
-                    onVentasActualizada: function () {
-                        return ObebeAdminData.cargarVentas(true).then(function (p) {
-                            if (!datosCache) return;
-                            datosCache.ventas = p.ventas || datosCache.ventas;
-                            datosCache.resumenVentas = p.resumenVentas || datosCache.resumenVentas;
-                            datosCache.clientes = p.clientes || datosCache.clientes;
-                        });
-                    }
-                });
-                break;
             case 'pedidos':
                 ObebeAdminPedidos.mount(elContent);
                 break;
@@ -1301,6 +1284,11 @@
                         var st = ObebeAdminData.getEstado();
                         datosCache.ventas = st.ventas || datosCache.ventas;
                         datosCache.clientes = ObebeAdminData.calcularPerfilesClientes(datosCache.ventas);
+                    },
+                    ventasDeCliente: function (c) {
+                        return (datosCache.ventas || []).filter(function (v) {
+                            return v && ('nom:' + String(v.cliente || '').trim().toLowerCase()) === c.id;
+                        });
                     }
                 });
                 break;
@@ -1328,6 +1316,15 @@
                         },
                         persistirCliente: function (id, campos) {
                             return ObebeMayoreoStore.actualizarContactoComprador(ck, id, campos);
+                        },
+                        ventasSoloLectura: true,
+                        ventasDeCliente: function (c) {
+                            var lineas = ObebeAdminMayoreoVentas.ventasMayoreoLineasRetail
+                                ? ObebeAdminMayoreoVentas.ventasMayoreoLineasRetail(ck)
+                                : [];
+                            return (lineas || []).filter(function (v) {
+                                return v && ('nom:' + String(v.cliente || '').trim().toLowerCase()) === c.id;
+                            });
                         },
                         onChanged: function () {
                             if (vistaActual === 'registrar_venta_mayoreo') remountRetailRegistrarVentaMayoreo();
@@ -1486,7 +1483,9 @@
         cargarDatos(true).then(function (d) {
             if (window.ObebeAdminModulosCloud) {
                 ObebeAdminModulosCloud.syncApartados().catch(function () { /* ignore */ });
-                ObebeAdminModulosCloud.syncEntregas().catch(function () { /* ignore */ });
+                var syncEnt = ObebeAdminModulosCloud.syncEntregasSoloLectura ||
+                    ObebeAdminModulosCloud.syncEntregas;
+                syncEnt().catch(function () { /* ignore */ });
                 if (ObebeAdminModulosCloud.syncCotizador) {
                     ObebeAdminModulosCloud.syncCotizador().catch(function () { /* ignore */ });
                 }

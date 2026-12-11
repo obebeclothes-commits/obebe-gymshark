@@ -166,8 +166,6 @@
             '<div class="admin-cot-wrap">' +
             '<div class="admin-cot-head">' +
             '<div>' +
-            '<p class="admin-cot-eyebrow">Ventas · Configuración</p>' +
-            '<h2 class="admin-cot-title">Cotizador</h2>' +
             '<p class="admin-cot-sub">Parámetros de la calculadora pública. ' +
             '<a href="' + esc(urlCotizadorTienda(cfg)) + '" id="adminCotAbrirPagina" target="_blank" rel="noopener">Abrir página web</a></p>' +
             '</div>' +
@@ -177,14 +175,10 @@
             '</div>' +
             '<div class="admin-cot-card" id="adminCotizadorCard">' +
             '<form id="adminCotizadorForm" class="admin-cot-grid" autocomplete="off">' +
-            numInput('cotFactorUsd', 'Factor sobre USD', cfg.factorUsd,
-                'Ej. impuestos / multiplicador del precio en dólares', true) +
-            numInput('cotValorDolar', 'Valor del dólar (MXN)', cfg.valorDolar,
-                'Pesos mexicanos por 1 USD', true) +
-            numInput('cotEnvio', 'Envío (MXN)', cfg.envio,
-                'Se suma una sola vez por cotización', true) +
-            numInput('cotMargen', 'Margen de ganancia', cfg.margen,
-                'Decimal entre 0 y 1 (ej. 0.3 = 30 %). Precio = costo ÷ (1 − margen)', true) +
+            numInput('cotFactorUsd', 'Impuestos', cfg.factorUsd, '', true) +
+            numInput('cotValorDolar', 'Valor del dólar (MXN)', cfg.valorDolar, '', true) +
+            numInput('cotEnvio', 'Envío (MXN)', cfg.envio, '', true) +
+            numInput('cotMargen', 'Margen de ganancia', cfg.margen, '', true) +
             '</form>' +
             '<div id="adminCotizadorDemo">' + demoHtml() + '</div>' +
             '<p id="adminCotizadorMsg" class="admin-cot-msg"></p>' +
@@ -297,18 +291,24 @@
         if (el.id !== 'adminCotizadorMount') {
             el.innerHTML = '<div id="adminCotizadorMount"></div>';
         }
+        var sesion = (mount._sesion = (mount._sesion || 0) + 1);
         function safePaint() {
+            if (mount._sesion !== sesion || !el.isConnected) return;
             if (!global.ObebeCotizadorStore) {
                 el.innerHTML = '<p class="admin-apartados-hint">Error: no cargó admin-cotizador-store.js. Recarga con Ctrl+F5.</p>';
                 return;
             }
+            if (editando) return;
             pintar();
         }
-        if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.syncCotizador) {
-            ObebeAdminModulosCloud.syncCotizador().catch(function () { /* ignore */ }).then(safePaint);
-        } else {
+        safePaint();
+        var cloud = global.ObebeAdminModulosCloud;
+        var syncFn = cloud && (cloud.syncCotizadorSoloLectura || null);
+        if (!syncFn) return;
+        syncFn().then(function (cambio) {
+            if (!cambio) return;
             safePaint();
-        }
+        }).catch(function () { /* ignore */ });
     }
 
     global.ObebeAdminCotizador = { mount: mount, pintar: pintar };

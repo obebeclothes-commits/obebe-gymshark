@@ -287,7 +287,7 @@
             colIdx: idx.marca != null ? idx.marca : 6,
             preset: MARCAS_APARTADO,
             etiquetaOtro: 'OTRO',
-            normalizar: mayusCatalogo,
+            normalizar: normalizarMarcaCatalogo,
             filas: filasList
         });
     }
@@ -302,9 +302,20 @@
             colIdx === idx.tipo || colIdx === idx.marca;
     }
 
+    function normalizarMarcaCatalogo(valor) {
+        if (global.ObebeAdminData && ObebeAdminData.unificarMarcaGymSharkCelda) {
+            var uni = ObebeAdminData.unificarMarcaGymSharkCelda(valor);
+            if (uni) return uni;
+        }
+        var compacto = mayusCatalogo(valor).replace(/[^A-Z0-9]/g, '');
+        if (compacto === 'GYMSHARK') return 'GYMSHARK';
+        return mayusCatalogo(valor);
+    }
+
     function normalizarValorColumnaInventario(colIdx, valor) {
         var idx = idxInventarioAdmin();
         if (colIdx === idx.color) return normalizarColorCatalogo(valor);
+        if (colIdx === idx.marca) return normalizarMarcaCatalogo(valor);
         if (esColumnaCatalogoMayus(colIdx)) return mayusCatalogo(valor);
         return String(valor == null ? '' : valor).trim();
     }

@@ -1516,21 +1516,139 @@
         return { ok: true, pedido: pedido, restauradoDesde: src.id, items: items.length };
     }
 
+    /** Misma prenda, talla y color: las copias no se suman. */
+    function claveArticuloMayoreo(obj, fallbackId) {
+        var nombre = norm(obj.nombreMostrar || obj.nombreSheet || obj.nombre);
+        var talla = norm(obj.talla);
+        var color = norm(obj.color);
+        var marca = norm(obj.marca);
+        if (!nombre && !talla && !color) return 'unico:' + String(fallbackId || '');
+        return nombre + '::' + talla + '::' + color + '::' + marca;
+    }
+
+    function lineaEsCopiaPedido(l) {
+        if (!l) return false;
+        if (l.pedidoOrigenId) return true;
+        return String(l.id || '').indexOf('::ped::') >= 0;
+    }
+
+    /** Una línea por artículo. Si hay copia del pedido y línea de inventario, se queda la de inventario. */
+    function colapsarLineasMismoArticulo(lineas) {
+        var grupos = Object.create(null);
+        var orden = [];
+        (lineas || []).forEach(function (l, i) {
+            var ck = claveArticuloMayoreo(l, 'l' + i + ':' + (l.id || ''));
+            if (!grupos[ck]) {
+                grupos[ck] = [];
+                orden.push(ck);
+            }
+            grupos[ck].push(l);
+        });
+        return orden.map(function (ck) {
+            var g = grupos[ck];
+            var reales = g.filter(function (l) { return !lineaEsCopiaPedido(l); });
+            var pool = reales.length ? reales : g;
+            var best = pool[0];
+            var q = parseInt(best.cantidad, 10) || 0;
+            pool.forEach(function (l) {
+                var qi = parseInt(l.cantidad, 10) || 0;
+                if (qi > q) {
+                    q = qi;
+                    best = l;
+                }
+            });
+            var out = Object.assign({}, best);
+            out.cantidad = Math.max(1, q);
+            g.forEach(function (l) {
+                if (!out.ref && l.ref) out.ref = l.ref;
+                if (!out.imagenUrl && l.imagenUrl) out.imagenUrl = l.imagenUrl;
+            });
+            return out;
+        });
+    }
+
+    function colapsarItemsMismoArticulo(items) {
+        var grupos = Object.create(null);
+        var orden = [];
+        (items || []).forEach(function (it, i) {
+            if (!it) return;
+            var ck = claveArticuloMayoreo(it, 'i' + i + ':' + (it.itemId || it.inventarioId || ''));
+            if (!grupos[ck]) {
+                grupos[ck] = [];
+                orden.push(ck);
+            }
+            grupos[ck].push(it);
+        });
+        return orden.map(function (ck) {
+            var g = grupos[ck];
+            var best = Object.assign({}, g[0]);
+            var q = parseInt(best.cantidad, 10) || 1;
+            g.forEach(function (it, idx) {
+                var qi = parseInt(it.cantidad, 10) || 1;
+                if (qi > q) q = qi;
+                if (idx === 0) return;
+                if (!best.ref && it.ref) best.ref = it.ref;
+                if (!best.imagenUrl && it.imagenUrl) best.imagenUrl = it.imagenUrl;
+                if (!best.inventarioId && it.inventarioId) best.inventarioId = it.inventarioId;
+                if (!best.itemId && it.itemId) best.itemId = it.itemId;
+                if ((it.disponibilidad === 'si' || it.disponibilidad === 'no') &&
+                    best.disponibilidad !== 'si' && best.disponibilidad !== 'no') {
+                    best.disponibilidad = it.disponibilidad;
+                }
+                if (!best.comentarioObebe && it.comentarioObebe) best.comentarioObebe = it.comentarioObebe;
+            });
+            best.cantidad = Math.max(1, q);
+            return best;
+        });
+    }
+
+    /** Quita otro pedido Naty fechado el 17/10; el canónico y el del 29/10 se quedan. */
+    function purgarDuplicadosNatyPedido1710() {
+        var todos = leerJson(KEY, []);
+        if (!Array.isArray(todos) || !todos.length) return { ok: true, removed: 0 };
+        var removed = 0;
+        var out = todos.filter(function (p) {
+            if (!p || p.id === PEDIDO_NATY_LEGACY_ID || p.id === PEDIDO_NATY_2_ID) return true;
+            if (p.estado === 'combinado') return true;
+            if (claveCliente(p.clienteKey) !== 'naty') return true;
+            if (fechaLocalIsoDesdeMs(p.creadoEn) !== FECHA_PEDIDO_NATY_LEGACY) return true;
+            removed += 1;
+            return false;
+        });
+        if (removed) setPedidos(out);
+        return { ok: true, removed: removed };
+    }
+
+    function repararItemsEnPedidoNaty1710() {
+        var hit = findPedido(PEDIDO_NATY_LEGACY_ID);
+        if (hit.idx < 0) return { ok: true, omitido: true, sinLineas: true };
+        var p = hit.pedido;
+        var antes = 0;
+        (p.items || []).forEach(function (it) { antes += (it && it.cantidad) || 1; });
+        p.items = normalizarItems(colapsarItemsMismoArticulo(p.items));
+        recalcTotalesPedido(p);
+        hit.todos[hit.idx] = p;
+        setPedidos(hit.todos);
+        return { ok: true, pedido: p, unidadesAntes: antes, unidades: p.unidades, sinLineas: true };
+    }
+
     /** Pedido histórico NATY (17/10/2026) reconstruido desde inventario local con esa fecha. */
     function asegurarPedidoNatyLegacy20261017() {
         if (pedidoFueEliminadoPermanentemente(PEDIDO_NATY_LEGACY_ID)) {
             return { ok: true, omitido: true, eliminado: true };
         }
+        purgarDuplicadosNatyPedido1710();
         var STORE = global.ObebeMayoreoStore;
         if (!STORE || !STORE.getLineasForCliente) {
-            return { ok: true, omitido: true, razon: 'sin-store' };
+            return repararItemsEnPedidoNaty1710();
         }
         var lineas = STORE.getLineasForCliente('naty').filter(function (l) {
             return String(l.fechaStockIso || '') === FECHA_PEDIDO_NATY_LEGACY;
         });
         if (!lineas.length) {
-            return { ok: true, omitido: true, sinLineas: true };
+            return repararItemsEnPedidoNaty1710();
         }
+        lineas = colapsarLineasMismoArticulo(lineas);
         var todos = leerJson(KEY, []);
         if (!Array.isArray(todos)) todos = [];
         var idx = todos.findIndex(function (p) { return p.id === PEDIDO_NATY_LEGACY_ID; });
@@ -1544,6 +1662,7 @@
         var items = lineas.map(function (l) {
             return itemDesdeLineaInventarioNaty(l, prevByInv[l.id]);
         });
+        items = colapsarItemsMismoArticulo(normalizarItems(items));
         var unidades = 0;
         var totalRetail = 0;
         var totalCliente = 0;
@@ -1564,7 +1683,7 @@
             unidades: unidades,
             totalRetail: totalRetail,
             totalCliente: totalCliente,
-            items: normalizarItems(items),
+            items: items,
             inventarioAplicado: true,
             inventarioAplicadoEn: (existing && existing.inventarioAplicadoEn) || ts,
             stockInventarioObebeAplicado: !!(existing && existing.stockInventarioObebeAplicado),
@@ -1575,7 +1694,7 @@
         else todos.unshift(pedido);
         setPedidos(todos);
         marcarVentaConfirmadaPedidoLegacyNaty1710();
-        return { ok: true, pedido: pedido, items: items.length };
+        return { ok: true, pedido: pedido, items: items.length, unidades: unidades };
     }
 
   function pedidoNaty2910TieneEdicionCliente(existing) {
@@ -2264,6 +2383,7 @@
         repararPedidosNatyDuplicados: repararPedidosNatyDuplicados,
         repararItemsDuplicadosTodosPedidos: repararItemsDuplicadosTodosPedidos,
         deduplicarItemsPedido: deduplicarItemsPedido,
+        colapsarItemsMismoArticulo: colapsarItemsMismoArticulo,
         unificarPedidosNaty2910EnCanon: unificarPedidosNaty2910EnCanon,
         refApartadaEnMayoreo: refApartadaEnMayoreo,
         etiquetaClienteApartadoRef: etiquetaClienteApartadoRef,

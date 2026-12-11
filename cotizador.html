@@ -51,7 +51,7 @@ main,.container{max-width:1200px;margin:0 auto}
             padding: 2rem 1.2rem 3.5rem;
         }
         .cot-hero-copy h1 {
-            margin: 0 0 .4rem;
+            margin: 0 0 1.4rem;
             font-family: "Bebas Neue", sans-serif;
             font-size: clamp(2.4rem, 8vw, 3.6rem);
             letter-spacing: .04em;
@@ -132,39 +132,12 @@ main,.container{max-width:1200px;margin:0 auto}
             font-size: .68rem;
             font-weight: 800;
             letter-spacing: .06em;
-            color: #e53935;
+            color: #666;
             pointer-events: none;
             z-index: 1;
         }
         .cot-usd-wrap .cot-input {
             padding-right: 2.55rem;
-            border-color: #ff6b6b;
-            box-shadow:
-                0 0 0 2px rgba(255, 107, 107, .28),
-                0 0 14px rgba(229, 57, 53, .45),
-                0 0 28px rgba(229, 57, 53, .22);
-            animation: cotUsdGlow 1.8s ease-in-out infinite alternate;
-        }
-        .cot-usd-wrap .cot-input:focus {
-            border-color: #e53935;
-            box-shadow:
-                0 0 0 3px rgba(229, 57, 53, .35),
-                0 0 18px rgba(229, 57, 53, .55),
-                0 0 34px rgba(229, 57, 53, .28);
-        }
-        @keyframes cotUsdGlow {
-            from {
-                box-shadow:
-                    0 0 0 2px rgba(255, 107, 107, .22),
-                    0 0 10px rgba(229, 57, 53, .32),
-                    0 0 20px rgba(229, 57, 53, .14);
-            }
-            to {
-                box-shadow:
-                    0 0 0 2px rgba(255, 107, 107, .4),
-                    0 0 16px rgba(229, 57, 53, .55),
-                    0 0 32px rgba(229, 57, 53, .28);
-            }
         }
         .cot-remove {
             border: 1px solid var(--border-color, #e0e0e0);
@@ -257,22 +230,6 @@ main,.container{max-width:1200px;margin:0 auto}
             font-size: .78rem;
             line-height: 1.4;
             opacity: .78;
-        }
-        .cot-save {
-            border-radius: 10px;
-            padding: .9rem 1.05rem;
-            border: 1px solid #c8e6c9;
-            background: #e8f5e9;
-            color: #1b5e20;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: .75rem;
-            flex-wrap: wrap;
-        }
-        .cot-save strong {
-            font-size: 1.15rem;
-            font-weight: 800;
         }
         .cot-total-actions {
             display: flex;
@@ -414,7 +371,6 @@ main,.container{max-width:1200px;margin:0 auto}
     <main class="cot-main">
         <div class="cot-hero-copy">
             <h1>Cotiza tus prendas</h1>
-            <p>Escribe los precios en dólares de hasta 10 artículos.</p>
         </div>
 
         <section class="cot-card" aria-label="Cotizador">
@@ -426,7 +382,7 @@ main,.container{max-width:1200px;margin:0 auto}
             <div class="cot-compare" aria-live="polite">
                 <div class="cot-compare-grid">
                     <div class="cot-compare-card is-solo">
-                        <small>Por tu cuenta (estimado)</small>
+                        <small>Por tu cuenta</small>
                         <strong id="cotSolo">$0.00 MXN</strong>
                         <p id="cotSoloDetail">Incluye envío internacional, aranceles, IVA, DTA y gestoría típica EE.UU. → México.</p>
                     </div>
@@ -435,10 +391,6 @@ main,.container{max-width:1200px;margin:0 auto}
                         <strong id="cotTotal">$0.00 MXN</strong>
                         <p>Precio final estimado listo en México, sin trámites ni sorpresas en aduana.</p>
                     </div>
-                </div>
-                <div class="cot-save" id="cotSaveBox" hidden>
-                    <span>Te conviene más con Obebe</span>
-                    <strong id="cotSave">Ahorras $0.00</strong>
                 </div>
                 <div class="cot-total-actions">
                     <a class="cot-wa" id="cotWa" href="https://wa.me/524462207365?text=Hola%20quiero%20cotizar%20estos%20art%C3%ADculos" target="_blank" rel="noopener">Pedir por WhatsApp</a>
@@ -609,7 +561,7 @@ main,.container{max-width:1200px;margin:0 auto}
         return items;
     }
 
-    function armarWa(totalObe, totalDiy, ahorro, items) {
+    function armarWa(totalObe, totalDiy, items) {
         var lineas = [];
         (items || []).forEach(function (it) {
             if (it.usd > 0) {
@@ -619,10 +571,7 @@ main,.container{max-width:1200px;margin:0 auto}
         var txt = 'Hola, quiero cotizar estos artículos:%0A' +
             encodeURIComponent(lineas.join('\n') || '(sin montos)') +
             '%0A%0ACon Obebe: ' + encodeURIComponent(money(totalObe) + ' MXN') +
-            '%0APor mi cuenta (estimado): ' + encodeURIComponent(money(totalDiy) + ' MXN');
-        if (ahorro > 0) {
-            txt += '%0AAhorro estimado: ' + encodeURIComponent(money(ahorro) + ' MXN');
-        }
+            '%0APor mi cuenta: ' + encodeURIComponent(money(totalDiy) + ' MXN');
         document.getElementById('cotWa').href = 'https://wa.me/524462207365?text=' + txt;
     }
 
@@ -636,8 +585,6 @@ main,.container{max-width:1200px;margin:0 auto}
         var suma = round2(usdList.reduce(function (a, u) { return a + u; }, 0));
         var obe = totalObebe(usdList);
         var diy = totalSolo(suma, n);
-        var ahorro = round2(Math.max(0, diy - obe));
-        var pct = diy > 0 ? Math.round((ahorro / diy) * 100) : 0;
 
         document.getElementById('cotTotal').textContent = money(obe) + ' MXN';
         document.getElementById('cotSolo').textContent = money(diy) + ' MXN';
@@ -651,18 +598,7 @@ main,.container{max-width:1200px;margin:0 auto}
                 : 'Incluye envío internacional, aranceles, IVA, DTA y gestoría típica EE.UU. → México.';
         }
 
-        var saveBox = document.getElementById('cotSaveBox');
-        var saveEl = document.getElementById('cotSave');
-        if (saveBox && saveEl) {
-            if (suma > 0 && ahorro > 0) {
-                saveBox.hidden = false;
-                saveEl.textContent = 'Ahorras ' + money(ahorro) + ' (~' + pct + '%)';
-            } else {
-                saveBox.hidden = true;
-            }
-        }
-
-        armarWa(obe, diy, ahorro, items);
+        armarWa(obe, diy, items);
         actualizarCount();
     }
 

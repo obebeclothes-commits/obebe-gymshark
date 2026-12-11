@@ -87,11 +87,18 @@
         return '<span class="admin-entrega-ref">#' + n + '</span>';
     }
 
+    function htmlPrecioSutil(it) {
+        var u = it && it.precioUnitario;
+        if (u == null || u === '' || isNaN(Number(u))) return '';
+        return '<span class="admin-entrega-precio-sutil">' + fmt(u) + '</span>';
+    }
+
     function htmlListaRefs(items) {
         var html = (items || []).map(function (it) {
             return '<li>' + htmlRefItem(it) + ' ' + esc(it.nombre) +
                 (it.talla ? ' · ' + esc(it.talla) : '') +
-                ' ×' + (it.cantidad || 1) + '</li>';
+                ' ×' + (it.cantidad || 1) +
+                htmlPrecioSutil(it) + '</li>';
         }).join('');
         if (!html) return '';
         return '<ul class="admin-entrega-ref-list">' + html + '</ul>';
@@ -103,21 +110,29 @@
             return '<div class="admin-entrega-item-chip">' + thumbHtml(url, it.nombre) +
                 htmlRefItem(it) +
                 '<span class="admin-entrega-item-chip-meta">' + esc(it.nombre) +
-                ' ×' + (it.cantidad || 1) + '</span></div>';
+                ' ×' + (it.cantidad || 1) + '</span>' +
+                htmlPrecioSutil(it) + '</div>';
         }).join('');
     }
 
     function filaDeItemEntrega(it) {
         var st = (global.ObebeAdminData && ObebeAdminData.getEstado) ? ObebeAdminData.getEstado() : { filas: [] };
         var filas = st.filas || [];
-        var hit = filas.find(function (f) {
-            if (it.inventarioId && f.inventarioDbId === it.inventarioId) return true;
+        var hit = null;
+        if (global.ObebeAdminData && ObebeAdminData.resolverFilaItemEntrega) {
+            hit = ObebeAdminData.resolverFilaItemEntrega(it);
+        }
+        if (!hit) hit = filas.find(function (f) {
+            if (it.inventarioDbId && String(f.inventarioDbId) === String(it.inventarioDbId)) return true;
+            if (it.inventarioId && ObebeAdminData.idFilaInventario &&
+                ObebeAdminData.idFilaInventario(f) === String(it.inventarioId)) return true;
             return it.filaSheet && f.filaSheet === it.filaSheet;
         });
         if (hit) return hit;
+        var dbNum = /^\d+$/.test(String(it.inventarioDbId || '').trim()) ? parseInt(it.inventarioDbId, 10) : 0;
         return {
             filaSheet: it.filaSheet,
-            inventarioDbId: it.inventarioId || 0,
+            inventarioDbId: dbNum,
             nombre: it.nombre || '',
             talla: it.talla || '',
             color: it.color || '',
@@ -291,8 +306,28 @@
 
             function mismaFila(a, b) {
                 if (!a || !b) return false;
-                if (a.inventarioDbId && b.inventarioDbId) return a.inventarioDbId === b.inventarioDbId;
-                return a.filaSheet && a.filaSheet === b.filaSheet;
+                var dbA = parseInt(a.inventarioDbId, 10) || 0;
+                var dbB = parseInt(b.inventarioDbId, 10) || 0;
+                if (dbA && dbB && String(a.inventarioDbId) === String(dbA) &&
+                    String(b.inventarioDbId) === String(dbB) && dbA === dbB) return true;
+                if (a.filaSheet && b.filaSheet && a.filaSheet === b.filaSheet) return true;
+                if (global.ObebeAdminData && ObebeAdminData.idFilaInventario) {
+                    var idA = a.inventarioId && String(a.inventarioId).indexOf('::') >= 0
+                        ? String(a.inventarioId)
+                        : ObebeAdminData.idFilaInventario(a);
+                    var idB = b.inventarioId && String(b.inventarioId).indexOf('::') >= 0
+                        ? String(b.inventarioId)
+                        : ObebeAdminData.idFilaInventario(b);
+                    if (idA && idB && idA === idB && idA.indexOf('::') >= 0) return true;
+                }
+                var nomA = String(a.nombre || '').trim().toLowerCase();
+                var nomB = String(b.nombre || '').trim().toLowerCase();
+                if (nomA && nomA === nomB &&
+                    String(a.talla || '').trim().toLowerCase() === String(b.talla || '').trim().toLowerCase() &&
+                    String(a.color || '').trim().toLowerCase() === String(b.color || '').trim().toLowerCase()) {
+                    return true;
+                }
+                return false;
             }
 
             function maxCantidad(linea) {
@@ -325,11 +360,13 @@
                     var f = ln.fila || {};
                     var max = maxCantidad(ln);
                     if ((ln.cantidad || 1) > max) ln.cantidad = max;
+                    var precioU = ln.precioUnitario != null ? ln.precioUnitario : (f.precio || 0);
                     return '<div class="admin-entrega-linea">' +
                         htmlRefItem(f) +
                         '<div class="admin-entrega-linea-txt"><strong>' + esc(f.nombre) + '</strong>' +
                         '<span class="admin-muted-text">' + esc(f.talla) +
                         (f.color ? ' · ' + esc(f.color) : '') + '</span></div>' +
+                        '<span class="admin-entrega-linea-precio">' + fmt(precioU) + '</span>' +
                         '<input type="number" min="1" max="' + max + '" value="' + (ln.cantidad || 1) +
                         '" class="admin-venta-num admin-entrega-qty" data-idx="' + idx + '" aria-label="Cantidad">' +
                         '<button type="button" class="admin-btn admin-btn-danger admin-btn-compact admin-entrega-quitar" data-idx="' +
@@ -547,10 +584,19 @@
             'Entregas completadas (últimas 40).</p>' +
             '<div id="adminEntregasHistorico"></div></div>';
 
-        var syncEntP = (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.syncEntregas)
-            ? ObebeAdminModulosCloud.syncEntregas()
-            : Promise.resolve();
-        syncEntP.finally(function () { pintarLista(); });
+        var sesion = (mount._sesion = (mount._sesion || 0) + 1);
+        function sigueAqui() {
+            return mount._sesion === sesion && container.isConnected;
+        }
+
+        pintarLista();
+
+        var cloud = global.ObebeAdminModulosCloud;
+        var syncFn = cloud && (cloud.syncEntregasSoloLectura || cloud.syncEntregas);
+        var syncEntP = syncFn ? syncFn() : Promise.resolve();
+        syncEntP.finally(function () {
+            if (sigueAqui()) pintarLista();
+        });
 
         container.onclick = function (ev) {
             var edit = ev.target.closest('.admin-entrega-editar');

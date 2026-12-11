@@ -158,6 +158,7 @@
         estado.filas = filas || [];
         estado.encabezadosFila2 = encabezados || [];
         estado.cargadoEn = ts || Date.now();
+        programarUnificarMarcaGymShark(estado.filas);
     }
 
     function paqueteInventarioDesdeEstado() {
@@ -300,7 +301,7 @@
             if (!byClave[k]) {
                 byClave[k] = {
                     clave: k,
-                    cantidadRegistro: Math.max(1, stock),
+                    cantidadRegistro: Math.max(0, stock),
                     creadoEn: Date.now(),
                     actualizadoEn: Date.now()
                 };
@@ -342,19 +343,96 @@
         return map;
     }
 
-    function listarHistoricoInventario(filasLive) {
-        var bd = sincronizarHistoricoInventario(filasLive || estado.filas);
-        var stockMap = stockLivePorClave(filasLive || estado.filas);
-        return bd.map(function (e) {
+    /**
+     * Piezas que de verdad pasaron por la fila: el pico visto o el stock más las ventas.
+     * El alta vieja guardaba 1 aunque la cantidad fuera 0; ese 1 no es una pieza.
+     */
+    function piezasHistoricasEntry(entry, stockLive, vendidas) {
+        var pico = parseInt(entry && entry.cantidadRegistro, 10) || 0;
+        if (pico < 0) pico = 0;
+        var stock = Math.max(0, parseInt(stockLive, 10) || 0);
+        var nVentas = Math.max(0, parseInt(vendidas, 10) || 0);
+        if (pico === 1 && stock === 0 && nVentas === 0) pico = 0;
+        return Math.max(pico, stock + nVentas);
+    }
+
+    function entradaHistoricoVigente(entry, filas) {
+        if (!entry || !entry.clave) return false;
+        var viva = (filas || []).some(function (f) {
+            return claveHistoricoFila(f) === entry.clave;
+        });
+        if (viva) return true;
+        if (!entry.filaSheet) return true;
+        var reusada = (filas || []).some(function (f) {
+            return f.filaSheet === entry.filaSheet && claveHistoricoFila(f) !== entry.clave;
+        });
+        return !reusada;
+    }
+
+    function vendidasPorClaveHistorico(filas, ventas) {
+        var porRef = {};
+        var porNombre = {};
+        var porNombreSolo = {};
+        (filas || []).forEach(function (f) {
+            var k = claveHistoricoFila(f);
+            var ref = parseInt(f.ref, 10) || 0;
+            if (ref > 0) {
+                if (!porRef[ref]) porRef[ref] = [];
+                porRef[ref].push(k);
+            }
+            var nk = [norm(f.nombre), norm(f.talla), norm(f.color)].join('|');
+            if (!porNombre[nk]) porNombre[nk] = [];
+            porNombre[nk].push(k);
+            var solo = norm(f.nombre);
+            if (solo) {
+                if (!porNombreSolo[solo]) porNombreSolo[solo] = [];
+                porNombreSolo[solo].push(k);
+            }
+        });
+        function unica(lista) {
+            if (!lista || !lista.length) return '';
+            var primera = lista[0];
+            for (var i = 1; i < lista.length; i++) {
+                if (lista[i] !== primera) return '';
+            }
+            return primera;
+        }
+        var map = {};
+        (ventas || []).forEach(function (v) {
+            if (!esLineaVentaRetail(v)) return;
+            var ref = parseInt(v.ref, 10) || parseRefMetaDesdeLink(v.link || '');
+            var k = '';
+            if (ref > 0) k = unica(porRef[ref]);
+            if (!k) {
+                k = unica(porNombre[[norm(v.nombre), norm(v.talla), norm(v.color)].join('|')]);
+            }
+            if (!k && norm(v.nombre)) k = unica(porNombreSolo[norm(v.nombre)]);
+            if (!k) return;
+            map[k] = (map[k] || 0) + 1;
+        });
+        return map;
+    }
+
+    function listarHistoricoInventario(filasLive, ventas) {
+        filasLive = filasLive || estado.filas;
+        var bd = sincronizarHistoricoInventario(filasLive);
+        var stockMap = stockLivePorClave(filasLive);
+        var vendidas = vendidasPorClaveHistorico(filasLive, ventas || estado.ventas || []);
+        return bd.filter(function (e) {
+            return entradaHistoricoVigente(e, filasLive);
+        }).map(function (e) {
             var live = stockMap[e.clave];
             var stockLive = live == null ? 0 : live;
-            var cantidadVista = stockLive === 0 ? 1 : (e.cantidadRegistro || 1);
+            var nVentas = vendidas[e.clave] || 0;
             return {
                 entry: e,
                 stockLive: stockLive,
-                cantidadVista: cantidadVista,
+                cantidadVista: piezasHistoricasEntry(e, stockLive, nVentas),
+                vendidas: nVentas,
                 agotado: stockLive === 0
             };
+        }).filter(function (row) {
+            return (row.cantidadVista || 0) > 0 || (row.stockLive || 0) > 0;
         }).sort(function (a, b) {
             return String(a.entry.nombre).localeCompare(String(b.entry.nombre), 'es');
         });
@@ -372,10 +450,27 @@
         });
     }
 
-    function costoNetoDesdeCeldas(celdas) {
+    /**
+     * Costo neto de UNA pieza, en pesos.
+     * Si la celda trae un costo en pesos, se usa ese.
+     * Si está vacía o es un dólar (mismo criterio que compras), el costo es el 60 % del retail:
+     * margen de 40 %, para no sumar 0 ni tratar el dólar como peso.
+     */
+    function costoNetoUnitarioMxn(celdas, precioUnitario) {
         var idx = idxInventario();
-        var i = idx.costoNeto != null ? idx.costoNeto : 12;
-        return parseNum((celdas || [])[i]);
+        var iNeto = idx.costoNeto != null ? idx.costoNeto : 12;
+        var iPrecio = idx.precio != null ? idx.precio : 7;
+        var neto = parseNum((celdas || [])[iNeto]);
+        var retail = parseNum((celdas || [])[iPrecio]);
+        if (!(retail > 0)) retail = Number(precioUnitario) || 0;
+        var enDolares = neto > 0 && retail > 0 && neto < retail * 0.25 && neto < 500;
+        if (neto > 0 && !enDolares) return neto;
+        if (retail > 0) return Math.round(retail * 0.6);
+        return 0;
+    }
+
+    function costoNetoDesdeCeldas(celdas, precioUnitario) {
+        return costoNetoUnitarioMxn(celdas, precioUnitario);
     }
 
     function costoNetoHistoricoEntry(entry, filasLive) {
@@ -385,10 +480,10 @@
             return claveHistoricoFila(f) === e.clave;
         });
         if (live && live.celdas) {
-            var c = costoNetoDesdeCeldas(live.celdas);
+            var c = costoNetoDesdeCeldas(live.celdas, live.precio || e.precio);
             if (c > 0) return c;
         }
-        return costoNetoDesdeCeldas(e.celdas);
+        return costoNetoDesdeCeldas(e.celdas, e.precio);
     }
 
     function totalVentasRetailHistorico(ventas) {
@@ -400,7 +495,7 @@
     }
 
     function calcularDashboardHistoricoInventario(filasLive, ventas) {
-        var list = listarHistoricoInventario(filasLive);
+        var list = listarHistoricoInventario(filasLive, ventas);
         var hist = {
             valorRetail: 0,
             prendas: 0,
@@ -409,9 +504,10 @@
         };
         list.forEach(function (row) {
             var e = row.entry || {};
-            var qty = Math.max(1, parseInt(e.cantidadRegistro, 10) || 1);
+            var qty = row.cantidadVista || piezasHistoricasEntry(e, row.stockLive, row.vendidas);
             var precio = Number(e.precio) || 0;
             var costo = costoNetoHistoricoEntry(e, filasLive);
+            if (!(costo > 0) && precio > 0) costo = Math.round(precio * 0.6);
             hist.valorRetail += precio * qty;
             hist.prendas += qty;
             hist.invertido += costo * qty;
@@ -435,11 +531,11 @@
             var s = f.stock || 0;
             if (s <= 0) return;
             var precio = Number(f.precio) || 0;
-            var costo = costoNetoDesdeCeldas(f.celdas);
+            var costo = costoNetoDesdeCeldas(f.celdas, precio);
             actual.valorRetail += precio * s;
-            actual.prendas += s;
             actual.invertido += costo * s;
         });
+        actual.prendas = calcularResumen(filasLive || []).unidades;
         actual.valorRetail = Math.round(actual.valorRetail * 100) / 100;
         actual.invertido = Math.round(actual.invertido * 100) / 100;
         actual.gananciaPotencial = Math.round((actual.valorRetail - actual.invertido) * 100) / 100;
@@ -482,6 +578,7 @@
             estado.filas = parsearFilasInventario(texto);
             aplicarOverridesStockEnFilas(estado.filas, leerPendienteSync().stockByRow);
             estado.cargadoEn = Date.now();
+            programarUnificarMarcaGymShark(estado.filas);
             guardarCacheInventarioLocal();
         }).catch(function (err) {
             console.warn('[admin-data] sync inventario fondo', err.message || err);
@@ -943,8 +1040,8 @@
     var VERSION_IMAGENES_ADMIN = '20261118g';
 
     var MARCAS_CANON = {
-        'GYMSHARK': 'Gym Shark',
-        'GYM SHARK': 'Gym Shark',
+        'GYMSHARK': 'GYMSHARK',
+        'GYM SHARK': 'GYMSHARK',
         'YOUNGLA': 'YoungLA',
         'YOUNG LA': 'YoungLA',
         'UNIQLO': 'Uniqlo',
@@ -957,6 +1054,13 @@
         var t = String(valor || '').trim();
         if (!t) return '';
         return t.replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+    }
+
+    /** GYM SHARK, Gym Shark, GYMSHARK → GYMSHARK. Otra marca devuelve vacío. */
+    function unificarMarcaGymSharkCelda(valor) {
+        var compacto = String(valor || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (compacto === 'GYMSHARK') return 'GYMSHARK';
+        return '';
     }
 
     var COLOR_CLAVE_ADMIN = {
@@ -2040,6 +2144,7 @@
             estado.filas = parsearFilasInventario(texto);
             aplicarOverridesStockEnFilas(estado.filas, leerPendienteSync().stockByRow);
             estado.cargadoEn = Date.now();
+            programarUnificarMarcaGymShark(estado.filas);
             guardarCacheInventarioLocal();
             return paqueteInventarioDesdeEstado();
         });
@@ -2674,6 +2779,7 @@
                 estado.encabezadosFila2 = combinarEncabezadosInventario([]);
             }
             estado.filas = parsearFilasInventarioSupabase(rows);
+            programarUnificarMarcaGymShark(estado.filas);
             if (!rows.length) {
                 estado.avisoSupabase =
                     'Supabase no tiene inventario todavía. Importa desde Google (admin-api) una vez. ' +
@@ -4642,6 +4748,58 @@
     var KEY_REVERT_OFERTA_MENOS10_AUTO = 'obebe_revert_oferta_menos10_auto_v1';
     var KEY_LIMPIAR_OFERTA_SEMANAL_Y = 'obebe_limpiar_oferta_semanal_y_20261201b';
 
+    var guardandoMarcaGymShark = false;
+    var marcaGymSharkPendiente = [];
+
+    /** Columna G: deja GYMSHARK en la celda y lo guarda en la base si cambió. */
+    function normalizarMarcasGymSharkEnFilas(filas) {
+        var idx = idxInventario();
+        var col = idx.marca != null ? idx.marca : IDX.marca;
+        var updates = [];
+        (filas || []).forEach(function (f) {
+            if (!f || !f.celdas) return;
+            var raw = f.celdas[col];
+            var uni = unificarMarcaGymSharkCelda(raw);
+            if (!uni || String(raw).trim() === uni) return;
+            f.celdas[col] = uni;
+            f.marca = uni;
+            var dbId = parseInt(f.inventarioDbId, 10) || 0;
+            var rowRef = dbId || parseInt(f.filaSheet, 10) || 0;
+            if (!rowRef) return;
+            updates.push({
+                row: rowRef,
+                col: col + 1,
+                value: uni,
+                inventarioDbId: dbId || undefined
+            });
+        });
+        return updates;
+    }
+
+    function enviarMarcaGymShark(updates) {
+        guardandoMarcaGymShark = true;
+        updateCellsEnChunks(updates, 40, { silent: true }).then(function () {
+            guardarCacheInventarioLocal();
+        }).catch(function (e) {
+            console.warn('[admin-data] marca GYMSHARK', e);
+        }).finally(function () {
+            guardandoMarcaGymShark = false;
+            var pend = marcaGymSharkPendiente.splice(0, marcaGymSharkPendiente.length);
+            if (pend.length) enviarMarcaGymShark(pend);
+        });
+    }
+
+    function programarUnificarMarcaGymShark(filas) {
+        var updates = normalizarMarcasGymSharkEnFilas(filas || estado.filas);
+        if (!updates.length) return;
+        if (!usarSupabase() || !supabaseListo()) return;
+        if (guardandoMarcaGymShark) {
+            marcaGymSharkPendiente = marcaGymSharkPendiente.concat(updates);
+            return;
+        }
+        enviarMarcaGymShark(updates);
+    }
+
     function updateCellsEnChunks(updates, tam, uiOpts) {
         tam = tam || 25;
         uiOpts = uiOpts || { silent: true };
@@ -5165,11 +5323,114 @@
         }) || fila;
     }
 
+    function idDbNumericoEntrega(v) {
+        var s = String(v == null ? '' : v).trim();
+        if (!/^\d+$/.test(s)) return 0;
+        return parseInt(s, 10) || 0;
+    }
+
+    /** Fila actual del artículo de una entrega, aunque el id guardado sea el de catálogo y no el de la base. */
+    function resolverFilaItemEntrega(it) {
+        it = it || {};
+        var fila = it.fila || it;
+        var filas = estado.filas || [];
+        var db = idDbNumericoEntrega(fila.inventarioDbId) ||
+            idDbNumericoEntrega(it.inventarioDbId) ||
+            idDbNumericoEntrega(it.inventarioId);
+        var sheet = parseInt(fila.filaSheet || it.filaSheet, 10) || 0;
+        var comp = '';
+        if (it.inventarioId && String(it.inventarioId).indexOf('::') >= 0) comp = String(it.inventarioId);
+        else if (fila.nombre || fila.ref) comp = idFilaInventario(fila);
+        var i;
+        if (db) {
+            for (i = 0; i < filas.length; i++) {
+                if (filas[i].inventarioDbId === db || filas[i].filaSheet === db) return filas[i];
+            }
+        }
+        if (sheet) {
+            for (i = 0; i < filas.length; i++) {
+                if (filas[i].filaSheet === sheet || filas[i].inventarioDbId === sheet) return filas[i];
+            }
+        }
+        if (comp && comp.indexOf('::') >= 0) {
+            for (i = 0; i < filas.length; i++) {
+                if (idFilaInventario(filas[i]) === comp) return filas[i];
+            }
+        }
+        var ref = parseInt(fila.ref || it.ref, 10) || 0;
+        var nombre = norm(fila.nombre || it.nombre);
+        var talla = norm(fila.talla || it.talla);
+        var color = norm(fila.color || it.color);
+        if (!nombre) return null;
+        var hits = filas.filter(function (f) {
+            if (norm(f.nombre) !== nombre) return false;
+            if (talla && norm(f.talla) !== talla) return false;
+            if (color && norm(f.color) !== color) return false;
+            if (ref && (parseInt(f.ref, 10) || 0) !== ref) return false;
+            return true;
+        });
+        return hits.length === 1 ? hits[0] : null;
+    }
+
+    function clavesMemoriaEntrega(fila, it) {
+        var keys = [];
+        var src = fila || it || {};
+        var extra = it || {};
+        var db = idDbNumericoEntrega(src.inventarioDbId) || idDbNumericoEntrega(extra.inventarioDbId);
+        var sheet = parseInt(src.filaSheet || extra.filaSheet, 10) || 0;
+        if (db) keys.push('id:' + db);
+        if (sheet) keys.push('sheet:' + sheet);
+        var comp = '';
+        if (extra.inventarioId && String(extra.inventarioId).indexOf('::') >= 0) comp = String(extra.inventarioId);
+        else if (src.nombre || src.ref) comp = idFilaInventario(src);
+        if (comp && comp.indexOf('::') >= 0) keys.push('comp:' + comp);
+        var nombre = norm(src.nombre || extra.nombre);
+        if (nombre) {
+            keys.push('txt:' + [
+                parseInt(src.ref || extra.ref, 10) || 0,
+                nombre,
+                norm(src.talla || extra.talla),
+                norm(src.color || extra.color)
+            ].join('|'));
+        }
+        return keys;
+    }
+
+    function compartenClaveEntrega(a, b) {
+        var i;
+        for (i = 0; i < (a || []).length; i++) {
+            if ((b || []).indexOf(a[i]) >= 0) return true;
+        }
+        return false;
+    }
+
+    /** Piezas que esta entrega ya apartó. No se vuelven a exigir en inventario. */
+    function creditosReservaEntrega(items) {
+        return (items || []).map(function (it) {
+            var live = resolverFilaItemEntrega(it);
+            return {
+                restante: it.cantidad || 1,
+                fila: live,
+                keys: clavesMemoriaEntrega(live, it)
+            };
+        });
+    }
+
+    function tomarCreditoEntrega(creditos, keys) {
+        var i;
+        for (i = 0; i < creditos.length; i++) {
+            if (!creditos[i].restante) continue;
+            if (compartenClaveEntrega(creditos[i].keys, keys)) return creditos[i];
+        }
+        return null;
+    }
+
     function carritoDesdeItemsEntrega(items) {
         return (items || []).map(function (it) {
-            var base = {
+            var live = resolverFilaItemEntrega(it);
+            var base = live || {
                 filaSheet: it.filaSheet,
-                inventarioDbId: it.inventarioId || 0,
+                inventarioDbId: idDbNumericoEntrega(it.inventarioDbId),
                 nombre: it.nombre || '',
                 talla: it.talla || '',
                 color: it.color || '',
@@ -5181,7 +5442,7 @@
                 ref: it.ref || 0
             };
             return {
-                fila: filaVivaEntrega(base),
+                fila: base,
                 cantidad: it.cantidad || 1,
                 precioUnitario: it.precioUnitario,
                 precioOriginal: it.precioOriginal,
@@ -5194,34 +5455,77 @@
         if (!carrito || !carrito.length) {
             return { ok: false, error: 'Agrega al menos un artículo.' };
         }
-        var reservado = {};
-        (entrega.items || []).forEach(function (it) {
-            var key = claveStockEntrega({
-                inventarioDbId: it.inventarioId,
-                filaSheet: it.filaSheet
-            });
-            if (!key) return;
-            reservado[key] = (reservado[key] || 0) + (it.cantidad || 1);
-        });
+        var creditos = creditosReservaEntrega(entrega && entrega.items);
         var i;
         for (i = 0; i < carrito.length; i++) {
             var c = carrito[i];
             var fila = c.fila;
-            if (!fila || (!fila.filaSheet && !fila.inventarioDbId)) {
+            if (!fila || (!fila.filaSheet && !fila.inventarioDbId && !fila.nombre && !fila.ref)) {
                 return { ok: false, error: 'Artículo sin referencia de inventario.' };
             }
-            var live = filaVivaEntrega(fila);
-            var key = claveStockEntrega(live);
-            var ya = reservado[key] || 0;
+            var live = resolverFilaItemEntrega(fila) || filaVivaEntrega(fila);
+            var pedido = c.cantidad || 1;
+            var need = pedido;
+            var keys = clavesMemoriaEntrega(live, fila);
+            var ya = 0;
+            while (need > 0) {
+                var credito = tomarCreditoEntrega(creditos, keys);
+                if (!credito) break;
+                var uso = Math.min(credito.restante, need);
+                credito.restante -= uso;
+                need -= uso;
+                ya += uso;
+            }
             var disp = Math.max(0, (live.stock || 0) + ya);
-            if ((c.cantidad || 1) > disp) {
+            if (pedido > disp) {
                 return {
                     ok: false,
-                    error: 'Stock insuficiente para «' + (live.nombre || '') + '» (disp. ' + disp + ').'
+                    error: 'Stock insuficiente para «' + (live.nombre || fila.nombre || '') + '» (disp. ' + disp + ').'
                 };
             }
         }
         return { ok: true };
+    }
+
+    /** Solo mueve la diferencia. Lo que ya estaba en la entrega no se vuelve a descontar. */
+    function updatesStockEdicionEntrega(itemsAntes, carrito) {
+        var creditos = creditosReservaEntrega(itemsAntes);
+        var map = {};
+        function acum(fila, delta) {
+            if (!fila || !delta) return;
+            var db = idDbNumericoEntrega(fila.inventarioDbId);
+            var sheet = parseInt(fila.filaSheet, 10) || 0;
+            var key = db ? ('id:' + db) : (sheet ? ('sheet:' + sheet) : '');
+            if (!key) return;
+            if (!map[key]) map[key] = { fila: fila, delta: 0 };
+            map[key].delta += delta;
+        }
+        (carrito || []).forEach(function (c) {
+            var live = resolverFilaItemEntrega(c.fila) || filaVivaEntrega(c.fila);
+            var need = c.cantidad || 1;
+            var keys = clavesMemoriaEntrega(live, c.fila);
+            while (need > 0) {
+                var credito = tomarCreditoEntrega(creditos, keys);
+                if (!credito) break;
+                var uso = Math.min(credito.restante, need);
+                credito.restante -= uso;
+                need -= uso;
+            }
+            if (need > 0) acum(live, -need);
+        });
+        creditos.forEach(function (c) {
+            if (c.restante > 0) acum(c.fila, c.restante);
+        });
+        return Object.keys(map).map(function (k) {
+            var fila = map[k].fila;
+            var db = idDbNumericoEntrega(fila.inventarioDbId);
+            var sheet = parseInt(fila.filaSheet, 10) || 0;
+            return {
+                row: db || sheet,
+                delta: map[k].delta,
+                inventarioDbId: db
+            };
+        }).filter(function (u) { return u.delta; });
     }
 
     function fusionarDeltasStockEntrega(a, b) {
@@ -5247,6 +5551,7 @@
             return {
                 filaSheet: f.filaSheet,
                 inventarioId: idFilaInventario(f),
+                inventarioDbId: idDbNumericoEntrega(f.inventarioDbId),
                 nombre: f.nombre || '',
                 talla: f.talla || '',
                 color: f.color || '',
@@ -5357,11 +5662,7 @@
         }
         var checkItems = validarCarritoEntregaEditada(datos.carrito, ent);
         if (!checkItems.ok) return Promise.resolve(checkItems);
-        var anterior = carritoDesdeItemsEntrega(ent.items);
-        var updates = fusionarDeltasStockEntrega(
-            stockUpdatesDesdeCarritoEntrega(anterior, 1),
-            stockUpdatesDesdeCarritoEntrega(datos.carrito, -1)
-        );
+        var updates = updatesStockEdicionEntrega(ent.items, datos.carrito);
         return aplicarUpdatesStockSecuencial(updates).then(function (res) {
             if (!res || res.ok === false) {
                 return { ok: false, error: (res && res.error) || 'No se pudo actualizar el stock.' };
@@ -5781,6 +6082,7 @@
         crearEntregaProgramada: crearEntregaProgramada,
         crearEntregaTrasVenta: crearEntregaTrasVenta,
         actualizarEntregaProgramada: actualizarEntregaProgramada,
+        resolverFilaItemEntrega: resolverFilaItemEntrega,
         listarHistoricoEntregas: listarHistoricoEntregas,
         borrarEntregaDelRegistro: borrarEntregaDelRegistro,
         completarEntregaProgramada: completarEntregaProgramada,
@@ -5819,6 +6121,7 @@
         probarConexionSupabase: probarConexionSupabase,
         fetchTextoHoja: fetchTextoHoja,
         normalizarMarca: normalizarMarca,
+        unificarMarcaGymSharkCelda: unificarMarcaGymSharkCelda,
         urlImagenFilaInventario: urlImagenFilaInventario,
         candidatosImagenInventarioAdmin: candidatosImagenInventarioAdmin,
         candidatosUrlImagenAdmin: candidatosUrlImagenAdmin,

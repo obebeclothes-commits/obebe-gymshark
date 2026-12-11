@@ -211,6 +211,11 @@
                 out.revisadoEn || other.revisadoEn;
         }
         out.items = fusionarItemsPedidoMayoreo(base.items, other.items);
+        if (out.id === PEDIDO_NATY_LEGACY_ID &&
+            global.ObebeMayoreoPedidosStore &&
+            typeof ObebeMayoreoPedidosStore.colapsarItemsMismoArticulo === 'function') {
+            out.items = ObebeMayoreoPedidosStore.colapsarItemsMismoArticulo(out.items);
+        }
         var u = 0;
         (out.items || []).forEach(function (it) {
             u += parseInt(it.cantidad, 10) || 1;

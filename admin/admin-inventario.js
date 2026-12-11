@@ -701,6 +701,11 @@
 
     function valorCeldaMostrar(f, colIdx, val) {
         var idx = ObebeAdminData.idxInventario ? ObebeAdminData.idxInventario() : {};
+        var colMarca = idx.marca != null ? idx.marca : 6;
+        if (colIdx === colMarca && ObebeAdminData.unificarMarcaGymSharkCelda) {
+            var marcaUni = ObebeAdminData.unificarMarcaGymSharkCelda(val);
+            if (marcaUni) return marcaUni;
+        }
         var colCosto = idx.costoNeto != null ? idx.costoNeto : 12;
         var colMargen = idx.margen != null ? idx.margen : 14;
         if (colIdx === colMargen) {

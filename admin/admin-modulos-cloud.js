@@ -377,6 +377,43 @@
         });
     }
 
+    /** Solo baja las entregas. No reescribe el blob ni publica early access. */
+    function syncEntregasSoloLectura() {
+        if (!canSync()) return Promise.resolve(false);
+        return leerEntregasCloud().then(function (cloud) {
+            var localEntregas = partirEntregas(leerLocal(KEYS.entregas)).entregas;
+            var borradas = fusionarBorradas(cloud.borradas);
+            var entregas = filtrarEntregasBorradas(
+                fusionarPorId(localEntregas, cloud.entregas),
+                borradas
+            );
+            guardarBorradasLocal(borradas);
+            guardarLocal(KEYS.entregas, entregas);
+            return true;
+        }).catch(function (err) {
+            console.warn('[admin-modulos-cloud] sync entregas lectura', err);
+            return false;
+        });
+    }
+
+    /** Solo baja las líneas de sucursal. No reescribe el blob ni publica early access. */
+    function syncSucursalesSoloLectura() {
+        if (!canSync()) return Promise.resolve(false);
+        return leerEntregasCloud().then(function (cloud) {
+            var sucBorradas = fusionarBorradasSucursales(cloud.sucursalesBorradas, leerBorradasSucursalesLocal());
+            var lineas = filtrarSucursalesBorradas(
+                fusionarPorId(leerLocal(KEYS.sucursales), cloud.lineas),
+                sucBorradas
+            );
+            guardarBorradasSucursalesLocal(sucBorradas);
+            guardarLocal(KEYS.sucursales, lineas);
+            return true;
+        }).catch(function (err) {
+            console.warn('[admin-modulos-cloud] sync sucursales lectura', err);
+            return false;
+        });
+    }
+
     function syncEntregasYSucursales() {
         if (!canSync()) return Promise.resolve(false);
         return leerEntregasCloud().then(function (cloud) {
@@ -566,6 +603,31 @@
         guardarBorradasSucursalesLocal(map);
     }
 
+    function syncCotizadorSoloLectura() {
+        if (!canSync()) return Promise.resolve(false);
+        var Store = global.ObebeCotizadorStore;
+        return ObebeAdminBackend.callAdminApi('getAdminModuloBlob', { moduleKey: 'cotizador' })
+            .then(asegurarOk)
+            .then(function (res) {
+                var cloud = Store ? Store.desdePayloadCloud(res.payload) : null;
+                var local = Store ? Store.leer() : null;
+                if (!cloud || (local && (cloud.actualizadoEn || 0) <= (local.actualizadoEn || 0))) {
+                    return false;
+                }
+                try {
+                    localStorage.setItem(KEYS.cotizador, JSON.stringify(cloud));
+                } catch (e) { /* ignore */ }
+                return true;
+            })
+            .catch(function (err) {
+                var msg = (err && err.message) ? String(err.message) : String(err);
+                if (msg.indexOf('moduleKey no permitido') === -1) {
+                    console.warn('[admin-modulos-cloud] sync cotizador lectura', err);
+                }
+                return false;
+            });
+    }
+
     function syncCotizador() {
         if (!canSync()) return Promise.resolve(false);
         var Store = global.ObebeCotizadorStore;
@@ -627,13 +689,16 @@
         canSync: canSync,
         syncApartados: function () { return syncModulo('apartados', KEYS.apartados); },
         syncEntregas: syncEntregasYSucursales,
+        syncEntregasSoloLectura: syncEntregasSoloLectura,
         syncSucursales: syncEntregasYSucursales,
+        syncSucursalesSoloLectura: syncSucursalesSoloLectura,
         syncCompras: syncEntregasYSucursales,
         syncComprasParaMayoreoCliente: syncComprasParaMayoreoCliente,
         pushComprasAhora: pushComprasAhora,
         aplicarComprasEarlyEnLocal: aplicarComprasEarlyEnLocal,
         limpiarComprasEarlyEnLocal: limpiarComprasEarlyEnLocal,
         syncCotizador: syncCotizador,
+        syncCotizadorSoloLectura: syncCotizadorSoloLectura,
         pushCotizadorNow: pushCotizadorNow,
         notifyApartadosSaved: function () { programarPush('apartados', KEYS.apartados); },
         notifyEntregasSaved: programarPushEntregas,

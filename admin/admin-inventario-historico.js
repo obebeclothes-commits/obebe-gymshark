@@ -12,31 +12,45 @@
         return ObebeAdminData.formatoMoney(n || 0);
     }
 
-    function kpi(label, value, hint) {
-        return '<div class="admin-kpi"><div class="label">' + esc(label) + '</div>' +
-            '<div class="value">' + value + '</div>' +
-            (hint ? '<div class="hint">' + esc(hint) + '</div>' : '') + '</div>';
+    function anchoBarra(n, max) {
+        var v = Math.abs(Number(n) || 0);
+        if (!(max > 0) || !(v > 0)) return 0;
+        return Math.max(4, Math.min(100, Math.round((v / max) * 100)));
+    }
+
+    function ladoPiramide(valorTxt, n, max, lado) {
+        var ancho = anchoBarra(n, max);
+        var barra = ancho
+            ? '<span class="admin-hist-piramide-barra" style="width:' + ancho + '%"></span>'
+            : '';
+        return '<div class="admin-hist-piramide-lado admin-hist-piramide-lado--' + lado + '">' +
+            '<span class="admin-hist-piramide-val">' + valorTxt + '</span>' +
+            '<span class="admin-hist-piramide-track">' + barra + '</span></div>';
     }
 
     function htmlDashboard(d) {
         d = d || {};
         var h = d.historico || {};
         var a = d.actual || {};
-        return '<div class="admin-panel admin-panel--flat"><div class="admin-panel-head"><h3>Resumen histórico</h3></div>' +
-            '<div class="admin-kpi-grid admin-hist-dash-grid">' +
-            kpi('Valor inventario histórico', fmt(h.valorRetail), 'Precio retail × piezas registradas') +
-            kpi('Prendas históricas', String(h.prendas || 0), 'Máximo de stock visto por modelo') +
-            kpi('Invertido histórico', fmt(h.invertido), 'Costo neto × piezas registradas') +
-            kpi('Total vendido (Ventas)', fmt(d.totalVendidoRetail), 'Suma de líneas retail en Ventas') +
-            kpi('Ganancia histórica (est.)', fmt(d.gananciaHistorica), 'Vendido − costo neto × piezas vendidas (est.)') +
-            '</div></div>' +
-            '<div class="admin-panel admin-panel--flat"><div class="admin-panel-head"><h3>Inventario actual</h3></div>' +
-            '<div class="admin-kpi-grid admin-hist-dash-grid">' +
-            kpi('Valor a precio retail', fmt(a.valorRetail), 'Precio × stock actual') +
-            kpi('Piezas en stock', String(a.prendas || 0), 'Solo artículos con stock &gt; 0') +
-            kpi('Costo neto en stock', fmt(a.invertido), 'Costo neto × stock') +
-            kpi('Ganancia potencial', fmt(a.gananciaPotencial), 'Si vendieras todo al precio retail') +
-            '</div></div>';
+        var filas = [
+            { cat: 'Valor', actual: fmt(a.valorRetail), hist: fmt(h.valorRetail), aN: a.valorRetail, hN: h.valorRetail },
+            { cat: 'Piezas', actual: String(a.prendas || 0), hist: String(h.prendas || 0), aN: a.prendas, hN: h.prendas },
+            { cat: 'Invertido', actual: fmt(a.invertido), hist: fmt(h.invertido), aN: a.invertido, hN: h.invertido },
+            { cat: 'Ganancia', actual: fmt(a.gananciaPotencial), hist: fmt(d.gananciaHistorica), aN: a.gananciaPotencial, hN: d.gananciaHistorica },
+            { cat: 'Vendido', actual: '—', hist: fmt(d.totalVendidoRetail), aN: 0, hN: d.totalVendidoRetail }
+        ];
+        var rows = filas.map(function (f) {
+            var max = Math.max(Math.abs(Number(f.aN) || 0), Math.abs(Number(f.hN) || 0));
+            return '<div class="admin-hist-piramide-fila">' +
+                ladoPiramide(f.actual, f.aN, max, 'actual') +
+                '<div class="admin-hist-piramide-cat">' + esc(f.cat) + '</div>' +
+                ladoPiramide(f.hist, f.hN, max, 'hist') +
+                '</div>';
+        }).join('');
+        return '<div class="admin-panel admin-panel--flat"><div class="admin-panel-head"><h3>Comparativa</h3></div>' +
+            '<div class="admin-hist-piramide">' +
+            '<div class="admin-hist-piramide-leyenda"><span>Actual</span><span></span><span>Histórico</span></div>' +
+            rows + '</div></div>';
     }
 
     function mount(container, opts) {
@@ -55,7 +69,7 @@
         function pintar() {
             pintarDashboard();
             var list = ObebeAdminData.filtrarHistoricoBd(
-                ObebeAdminData.listarHistoricoInventario(filasLive),
+                ObebeAdminData.listarHistoricoInventario(filasLive, ventas),
                 filtro
             );
             var tbody = list.map(function (row) {

@@ -120,7 +120,7 @@
             }) : '') + '</div>' +
             '<div class="admin-ap-prenda-tail">' +
             '<div class="admin-field admin-field-narrow"><label>Precio</label>' +
-            '<input type="text" class="admin-ap-prenda-precio" inputmode="decimal" value="' +
+            '<input type="text" class="admin-ap-prenda-precio" inputmode="decimal" maxlength="5" value="' +
             (p.precio != null && p.precio !== '' ? esc(String(p.precio)) : '') + '" placeholder="0"></div>' +
             '<div class="admin-field admin-field-narrow"><label>Cant.</label>' +
             '<input type="number" min="1" class="admin-ap-prenda-cant" value="' +
@@ -163,6 +163,7 @@
             filaSheet: extra.filaSheet || f.filaSheet || '',
             precio: extra.precio != null && extra.precio !== '' ? extra.precio : precioSugeridoFila(f),
             cantidad: extra.cantidad || 1,
+            stockMax: stockVistaApartado(f),
             imagenUrl: urlThumbFilaApartado(f)
         };
     }
@@ -206,13 +207,23 @@
             '<div class="admin-ap-inv-pick-text">' + refTxt + ' <strong>' + esc(p.nombre) + '</strong>' +
             '<span class="admin-muted-text"> · ' + esc(p.talla) + ' · ' + esc(p.color) +
             (p.marca ? ' · ' + esc(p.marca) : '') + '</span></div>' +
+            '<div class="admin-ap-prenda-tail">' +
             '<div class="admin-field admin-field-narrow"><label>Precio</label>' +
-            '<input type="text" class="admin-ap-prenda-precio" inputmode="decimal" value="' +
+            '<input type="text" class="admin-ap-prenda-precio" inputmode="decimal" maxlength="5" value="' +
             (p.precio != null && p.precio !== '' ? esc(String(p.precio)) : '') + '"></div>' +
-            '<div class="admin-field admin-field-narrow"><label>Cant.</label>' +
-            '<input type="number" min="1" class="admin-ap-prenda-cant" value="' +
-            (p.cantidad != null ? esc(String(p.cantidad)) : '1') + '"></div>' +
+            '<div class="admin-field admin-field-narrow admin-ap-cant-field"><label>Cant.</label>' +
+            '<input type="number" inputmode="numeric" min="1" class="admin-ap-prenda-cant" value="' +
+            (function () {
+                var n = parseInt(p.cantidad, 10);
+                if (!(n > 0)) n = 1;
+                var max = parseInt(p.stockMax, 10) || 0;
+                if (max > 0 && n > max) n = max;
+                return esc(String(n));
+            })() + '"' +
+            (parseInt(p.stockMax, 10) > 0 ? ' max="' + parseInt(p.stockMax, 10) + '" data-max="' + parseInt(p.stockMax, 10) + '"' : '') +
+            '></div>' +
             '<button type="button" class="admin-btn admin-btn-danger admin-btn-compact admin-ap-prenda-quitar">Quitar</button>' +
+            '</div>' +
             '</div>';
     }
 
@@ -243,8 +254,41 @@
     function htmlBuscadorPrendas(inputId, listaId) {
         return '<div class="admin-ap-buscar">' +
             '<label for="' + inputId + '">Agregar artículo del inventario</label>' +
-            '<input type="search" id="' + inputId + '" class="admin-search" placeholder="Nombre o #ref" autocomplete="off">' +
+            '<input type="search" id="' + inputId + '" class="admin-search" maxlength="10" placeholder="Nombre o #ref" autocomplete="off">' +
             '<div id="' + listaId + '" class="admin-ap-buscar-lista"></div></div>';
+    }
+
+    function textoSoloNumero(valor, conDecimal) {
+        var s = String(valor == null ? '' : valor);
+        if (conDecimal) {
+            s = s.replace(/,/g, '.').replace(/[^\d.]/g, '');
+            var punto = s.indexOf('.');
+            if (punto >= 0) s = s.slice(0, punto + 1) + s.slice(punto + 1).replace(/\./g, '');
+            return s;
+        }
+        return s.replace(/\D/g, '');
+    }
+
+    function aplicarLimiteCampo(input) {
+        if (!input || !input.classList) return;
+        var esPrecio = input.classList.contains('admin-ap-prenda-precio') || input.id === 'adminApartadoAnticipoMonto';
+        if (esPrecio) {
+            var limpio = textoSoloNumero(input.value, true).slice(0, 5);
+            if (input.value !== limpio) input.value = limpio;
+            return;
+        }
+        if (!input.classList.contains('admin-ap-prenda-cant')) return;
+        var digits = textoSoloNumero(input.value, false);
+        if (!digits) {
+            if (input.value !== '') input.value = '';
+            return;
+        }
+        var n = parseInt(digits, 10);
+        if (n < 1) n = 1;
+        var max = parseInt(input.getAttribute('data-max'), 10);
+        if (max > 0 && n > max) n = max;
+        var next = String(n);
+        if (input.value !== next) input.value = next;
     }
 
     function coincideBusquedaApartado(r, q) {
@@ -359,7 +403,14 @@
                 inventarioId: ((row.querySelector('.admin-ap-prenda-invid') || {}).value || '').trim(),
                 filaSheet: parseInt((row.querySelector('.admin-ap-prenda-filasheet') || {}).value, 10) || 0,
                 precio: ObebeApartadosStore.parseMonto((row.querySelector('.admin-ap-prenda-precio') || {}).value),
-                cantidad: parseInt((row.querySelector('.admin-ap-prenda-cant') || {}).value, 10) || 1
+                cantidad: (function () {
+                    var cantIn = row.querySelector('.admin-ap-prenda-cant');
+                    var n = parseInt(cantIn && cantIn.value, 10) || 1;
+                    var max = parseInt(cantIn && cantIn.getAttribute('data-max'), 10);
+                    if (n < 1) n = 1;
+                    if (max > 0 && n > max) n = max;
+                    return n;
+                })()
             };
             var pid = ((row.querySelector('.admin-ap-prenda-pid') || {}).value || '').trim();
             if (pid) item.id = pid;
@@ -387,6 +438,8 @@
         var exist = document.getElementById('adminApartadoPanelExistente');
         if (nuevo) nuevo.classList.toggle('admin-hidden', tipoCliente !== 'nuevo');
         if (exist) exist.classList.toggle('admin-hidden', tipoCliente !== 'existente');
+        var resumen = document.getElementById('adminApartadoClienteResumen');
+        if (resumen) resumen.classList.toggle('admin-hidden', tipoCliente !== 'existente');
         container.querySelectorAll('.admin-ap-tipo-btn').forEach(function (b) {
             b.classList.toggle('active', b.getAttribute('data-tipo') === tipoCliente);
         });
@@ -397,7 +450,7 @@
         if (!box) return;
         var c = clienteExistenteHit();
         if (!c) {
-            box.innerHTML = '<p class="admin-muted-text">Elige un cliente de la base (módulo Clientes).</p>';
+            box.innerHTML = '';
             return;
         }
         box.innerHTML = '<p class="admin-muted-text"><strong>Contacto:</strong> ' +
@@ -897,7 +950,14 @@
             });
         });
         bindBuscadorPrendas('adminApartadoEditBuscar', 'adminApartadoEditBuscarLista', 'adminApartadoEditPrendasRows', pintarTotalEditApartado);
-        document.getElementById('adminApartadoEditPrendasRows').addEventListener('input', pintarTotalEditApartado);
+        document.getElementById('adminApartadoEditPrendasRows').addEventListener('input', function (ev) {
+            aplicarLimiteCampo(ev.target);
+            pintarTotalEditApartado();
+        });
+        document.getElementById('adminApartadoEditPrendasRows').addEventListener('focusout', function (ev) {
+            var cant = ev.target.closest && ev.target.closest('.admin-ap-prenda-cant');
+            if (cant && !String(cant.value || '').trim()) cant.value = '1';
+        });
         document.getElementById('adminApartadoEditPrendasRows').addEventListener('click', function (ev) {
             var invBtn = ev.target.closest('.admin-ap-prenda-inv');
             if (invBtn) {
@@ -1283,18 +1343,17 @@
             '<div class="admin-panel-head"><h3>Nuevo apartado</h3></div>' +
             '<form id="adminApartadoNuevoForm" class="admin-apartados-form">' +
             '<div class="admin-venta-retail-cliente">' +
-            '<p class="admin-ped-filtros-sub">Cliente</p>' +
+            '<div class="admin-ap-cliente-fila">' +
             '<div class="admin-ped-genero-btns">' +
             '<button type="button" class="admin-ped-genero-btn admin-ap-tipo-btn" data-tipo="existente">Cliente existente</button>' +
             '<button type="button" class="admin-ped-genero-btn admin-ap-tipo-btn" data-tipo="nuevo">Cliente nuevo</button></div>' +
-            '<div id="adminApartadoPanelExistente" class="admin-venta-retail-panel">' +
-            '<div class="admin-field"><label>Cliente</label>' +
-            '<select id="adminApartadoClienteSelect" class="admin-venta-pago-select">' + opcionesClientesExistentes() + '</select></div>' +
-            '<div id="adminApartadoClienteResumen"></div></div>' +
+            '<div id="adminApartadoPanelExistente" class="admin-ap-cliente-pick">' +
+            '<select id="adminApartadoClienteSelect" class="admin-venta-pago-select" aria-label="Cliente">' + opcionesClientesExistentes() + '</select></div></div>' +
+            '<div id="adminApartadoClienteResumen"></div>' +
             '<div id="adminApartadoPanelNuevo" class="admin-venta-retail-panel admin-hidden">' +
+            '<div class="admin-ap-nuevo-fila">' +
             '<div class="admin-field"><label for="adminApartadoNombreNuevo">Nombre</label>' +
             '<input id="adminApartadoNombreNuevo" type="text" placeholder="Nombre completo"></div>' +
-            '<div class="admin-field-row">' +
             '<div class="admin-field"><label for="adminApartadoTelNuevo">Teléfono <span class="admin-label-opt">(opc.)</span></label>' +
             '<input id="adminApartadoTelNuevo" type="text"></div>' +
             '<div class="admin-field admin-field-select-otro"><label>Red <span class="admin-label-opt">(opc.)</span></label>' +
@@ -1305,26 +1364,29 @@
             '<input id="adminApartadoLinkNuevo" type="text"></div></div></div></div>' +
             '<div class="admin-apartado-prendas-block">' +
             '<div class="admin-apartado-prendas-head"><h4>Prendas del apartado</h4></div>' +
+            '<div class="admin-ap-prendas-toolbar">' +
+            '<div class="admin-ap-buscar">' +
+            '<label for="adminApartadoBuscar">Agregar artículo del inventario</label>' +
+            '<input type="search" id="adminApartadoBuscar" class="admin-search" maxlength="10" placeholder="Nombre o #ref" autocomplete="off"></div>' +
+            '<div class="admin-field admin-ap-notas"><label for="adminApartadoNotas">Notas</label>' +
+            '<input id="adminApartadoNotas" type="text" maxlength="100" placeholder="Entrega estimada, ubicación de piezas…"></div>' +
             '<div class="admin-apartado-total-row">' +
-            '<span class="admin-muted-text">Total a pagar (suma de prendas)</span>' +
-            '<strong id="adminApartadoTotalDisplay" class="admin-apartado-total-val">' + fmt(0) + '</strong></div>' +
-            htmlBuscadorPrendas('adminApartadoBuscar', 'adminApartadoBuscarLista') +
+            '<span class="admin-muted-text">Total a pagar</span>' +
+            '<strong id="adminApartadoTotalDisplay" class="admin-apartado-total-val">' + fmt(0) + '</strong></div></div>' +
+            '<div id="adminApartadoBuscarLista" class="admin-ap-buscar-lista"></div>' +
             '<div id="adminApartadoPrendasRows"></div></div>' +
-            '<div class="admin-field"><label for="adminApartadoNotas">Notas <span class="admin-label-opt">(opc.)</span></label>' +
-            '<input id="adminApartadoNotas" type="text" placeholder="Entrega estimada, ubicación de piezas…"></div>' +
             '<div class="admin-apartado-anticipo">' +
             '<h4>Anticipo <span class="admin-label-opt">(opcional)</span></h4>' +
-            '<div class="admin-field-row">' +
+            '<div class="admin-ap-anticipo-fila">' +
             '<div class="admin-field"><label for="adminApartadoAnticipoFecha">Fecha</label>' +
             '<input id="adminApartadoAnticipoFecha" type="date" value="' + esc(hoyIsoDate()) + '"></div>' +
             '<div class="admin-field"><label for="adminApartadoAnticipoMonto">Monto</label>' +
-            '<input id="adminApartadoAnticipoMonto" type="text" inputmode="decimal" placeholder="0"></div></div>' +
-            '<div class="admin-field-row">' +
+            '<input id="adminApartadoAnticipoMonto" type="text" inputmode="decimal" maxlength="5" placeholder="0" autocomplete="off"></div>' +
             selectEquipo('adminApartadoAnticipoCuenta', 'Quién tiene el dinero') +
             selectEquipo('adminApartadoAnticipoVendedor', 'Vendedor') +
             '</div></div>' +
             '<p id="adminApartadoFormError" class="admin-login-error" role="alert"></p>' +
-            '<button type="submit" class="admin-btn admin-btn-primary">Guardar apartado</button></form></div>' +
+            '<div class="admin-ap-guardar"><button type="submit" class="admin-btn admin-btn-primary">Guardar apartado</button></div></form></div>' +
             '<div class="admin-panel admin-apartados-panel-lista">' +
             '<div class="admin-panel-head admin-panel-head--ventas-reg">' +
             '<h3>Apartados</h3>' +
@@ -1363,9 +1425,21 @@
 
         bindBuscadorPrendas('adminApartadoBuscar', 'adminApartadoBuscarLista', 'adminApartadoPrendasRows', pintarTotalApartadoForm);
 
-        document.getElementById('adminApartadoPrendasRows').addEventListener('input', function () {
+        document.getElementById('adminApartadoPrendasRows').addEventListener('input', function (ev) {
+            aplicarLimiteCampo(ev.target);
             pintarTotalApartadoForm();
         });
+        document.getElementById('adminApartadoPrendasRows').addEventListener('focusout', function (ev) {
+            var cant = ev.target.closest && ev.target.closest('.admin-ap-prenda-cant');
+            if (cant && !String(cant.value || '').trim()) {
+                cant.value = '1';
+                pintarTotalApartadoForm();
+            }
+        });
+        var montoAnt = document.getElementById('adminApartadoAnticipoMonto');
+        if (montoAnt) {
+            montoAnt.addEventListener('input', function () { aplicarLimiteCampo(montoAnt); });
+        }
 
         document.getElementById('adminApartadoPrendasRows').addEventListener('click', function (ev) {
             var btn = ev.target.closest('.admin-ap-prenda-quitar');

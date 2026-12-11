@@ -148,12 +148,34 @@
             '<p class="admin-muted-text" style="margin:0.35rem 0 0">NATY</p></div>';
     }
 
-    function camposPagoVendedorRetail(cuentaId, vendId, esMayoreo) {
+    function hoyIsoVenta() {
+        var d = new Date();
+        return d.getFullYear() + '-' +
+            ('0' + (d.getMonth() + 1)).slice(-2) + '-' +
+            ('0' + d.getDate()).slice(-2);
+    }
+
+    function campoFechaVenta(id) {
+        return '<div class="admin-field"><label for="' + esc(id) + '">Fecha</label>' +
+            '<input type="date" id="' + esc(id) + '" value="' + esc(hoyIsoVenta()) + '"></div>';
+    }
+
+    function fechaRawDesdeIso(iso) {
+        var p = String(iso || '').split('-');
+        if (p.length !== 3 || !p[0] || !p[1] || !p[2]) return '';
+        return p[2] + '/' + p[1] + '/' + p[0];
+    }
+
+    function camposPagoVendedorRetail(cuentaId, vendId, fechaId, esMayoreo) {
         if (esMayoreo) {
-            return '<div class="admin-field-row">' + selectMetodoPagoNaty(cuentaId) + vendedorFijoNaty(vendId) + '</div>';
+            return '<div class="admin-field-row admin-vr-pago-fila">' +
+                selectMetodoPagoNaty(cuentaId) + vendedorFijoNaty(vendId) +
+                campoFechaVenta(fechaId) + '</div>';
         }
-        return '<div class="admin-field-row">' + selectCuentaRetail(cuentaId, 'Quien tiene el dinero') +
-            selectEquipo(vendId, 'Vendedor') + '</div>';
+        return '<div class="admin-field-row admin-vr-pago-fila">' +
+            selectCuentaRetail(cuentaId, 'Quien tiene el dinero') +
+            selectEquipo(vendId, 'Vendedor') +
+            campoFechaVenta(fechaId) + '</div>';
     }
 
     function metodoPagoDesdeEtiquetaNaty(cuenta) {
@@ -579,8 +601,12 @@
         function actualizarPanelCliente() {
             var nuevo = document.getElementById('adminVentaRetailPanelNuevo');
             var exist = document.getElementById('adminVentaRetailPanelExistente');
+            var pick = document.getElementById('adminVentaRetailClientePick');
+            var resumen = document.getElementById('adminVentaRetailClienteResumen');
             if (nuevo) nuevo.classList.toggle('admin-hidden', tipoCliente !== 'nuevo');
             if (exist) exist.classList.toggle('admin-hidden', tipoCliente !== 'existente');
+            if (pick) pick.classList.toggle('admin-hidden', tipoCliente !== 'existente');
+            if (resumen) resumen.classList.toggle('admin-hidden', tipoCliente !== 'existente');
             container.querySelectorAll('.admin-vr-tipo-btn').forEach(function (b) {
                 b.classList.toggle('active', b.getAttribute('data-tipo') === tipoCliente);
             });
@@ -598,7 +624,7 @@
             if (!box) return;
             var c = clienteExistenteHit();
             if (!c) {
-                box.innerHTML = '<p class="admin-muted-text">Elige un cliente de la lista.</p>';
+                box.innerHTML = '';
                 return;
             }
             box.innerHTML = '<p class="admin-muted-text"><strong>Contacto guardado:</strong> ' +
@@ -610,31 +636,35 @@
             var tituloReg = 'Registrar venta';
             var panelesCliente =
                 '<div id="adminVentaRetailPanelExistente" class="admin-venta-retail-panel">' +
-                '<div class="admin-field"><label>Cliente</label>' +
-                '<select id="adminVentaRetailClienteSelect" class="admin-venta-pago-select">' + opcionesClientesExistentes() + '</select></div>' +
-                '<div id="adminVentaRetailClienteResumen"></div>' +
-                camposPagoVendedorRetail('adminVentaRetailCuentaEx', 'adminVentaRetailVendedorEx', !!cfgMayoreo) +
+                camposPagoVendedorRetail('adminVentaRetailCuentaEx', 'adminVentaRetailVendedorEx', 'adminVentaRetailFechaEx', !!cfgMayoreo) +
                 '<div id="adminVrTarjetaSlotEx"></div></div>' +
                 '<div id="adminVentaRetailPanelNuevo" class="admin-venta-retail-panel admin-hidden">' +
-                '<div class="admin-field"><label>Nombre cliente</label><input type="text" id="adminVentaRetailNombreNuevo" placeholder="Nombre completo" required></div>' +
-                '<div class="admin-field-row">' +
-                '<div class="admin-field"><label>Teléfono <span class="admin-label-opt">(opcional)</span></label><input type="text" id="adminVentaRetailTelNuevo"></div>' +
-                '<div class="admin-field admin-field-select-otro"><label>Red social <span class="admin-label-opt">(opcional)</span></label>' +
+                '<div class="admin-ap-nuevo-fila">' +
+                '<div class="admin-field"><label for="adminVentaRetailNombreNuevo">Nombre</label>' +
+                '<input type="text" id="adminVentaRetailNombreNuevo" placeholder="Nombre completo" required></div>' +
+                '<div class="admin-field"><label for="adminVentaRetailTelNuevo">Teléfono <span class="admin-label-opt">(opc.)</span></label>' +
+                '<input type="text" id="adminVentaRetailTelNuevo"></div>' +
+                '<div class="admin-field admin-field-select-otro"><label>Red <span class="admin-label-opt">(opc.)</span></label>' +
                 (global.ObebeAdminCamposUi ? global.ObebeAdminCamposUi.htmlRedSocialField(
                     'adminVentaRetailRedNuevoSelect', 'adminVentaRetailRedNuevoOtro', ''
                 ) : '<input type="text" id="adminVentaRetailRedNuevo" placeholder="Instagram…">') +
-                '</div></div>' +
-                '<div class="admin-field"><label>Link <span class="admin-label-opt">(opcional)</span></label><input type="text" id="adminVentaRetailLinkNuevo" placeholder="https://…"></div>' +
-                camposPagoVendedorRetail('adminVentaRetailCuentaNuevo', 'adminVentaRetailVendedorNuevo', !!cfgMayoreo) +
+                '</div>' +
+                '<div class="admin-field admin-field-grow"><label for="adminVentaRetailLinkNuevo">Link <span class="admin-label-opt">(opc.)</span></label>' +
+                '<input type="text" id="adminVentaRetailLinkNuevo" placeholder="https://…"></div></div>' +
+                camposPagoVendedorRetail('adminVentaRetailCuentaNuevo', 'adminVentaRetailVendedorNuevo', 'adminVentaRetailFechaNuevo', !!cfgMayoreo) +
                 '<div id="adminVrTarjetaSlotNuevo"></div></div>';
             var btnConfirm = cfgMayoreo ? 'Vender' : 'Vender y descontar stock';
             return '<div class="admin-panel"><div class="admin-panel-head"><h3>' + tituloReg + '</h3></div>' +
                 '<div class="admin-venta-retail-cliente">' +
-                '<p class="admin-ped-filtros-sub">Tipo de cliente</p>' +
+                '<div class="admin-ap-cliente-fila">' +
                 '<div class="admin-ped-genero-btns">' +
                 '<button type="button" class="admin-ped-genero-btn admin-vr-tipo-btn" data-tipo="existente">Cliente existente</button>' +
                 '<button type="button" class="admin-ped-genero-btn admin-vr-tipo-btn" data-tipo="nuevo">Cliente nuevo</button>' +
                 '</div>' +
+                '<div id="adminVentaRetailClientePick" class="admin-ap-cliente-pick">' +
+                '<select id="adminVentaRetailClienteSelect" class="admin-venta-pago-select" aria-label="Cliente">' +
+                opcionesClientesExistentes() + '</select></div></div>' +
+                '<div id="adminVentaRetailClienteResumen"></div>' +
                 panelesCliente + '</div></div>' +
                 '<div class="admin-ped-filtros-backdrop admin-hidden" id="adminVentaRetailFiltrosBackdrop"></div>' +
                 '<div class="admin-panel"><div class="admin-ped-layout">' + panelFiltrosHtml() +
@@ -679,7 +709,9 @@
                     ) : ((document.getElementById('adminVentaRetailRedNuevo') || {}).value || ''),
                     link: (document.getElementById('adminVentaRetailLinkNuevo') || {}).value || '',
                     cuenta: (document.getElementById('adminVentaRetailCuentaNuevo') || {}).value || '',
-                    vendedor: (document.getElementById('adminVentaRetailVendedorNuevo') || {}).value || ''
+                    vendedor: (document.getElementById('adminVentaRetailVendedorNuevo') || {}).value || '',
+                    fechaRaw: fechaRawDesdeIso((document.getElementById('adminVentaRetailFechaNuevo') || {}).value),
+                    fechaIso: (document.getElementById('adminVentaRetailFechaNuevo') || {}).value || ''
                 };
             }
             var c = clienteExistenteHit();
@@ -689,7 +721,9 @@
                 redSocial: c ? (c.redPrincipal || '') : '',
                 link: c ? (c.link || '') : '',
                 cuenta: (document.getElementById('adminVentaRetailCuentaEx') || {}).value || '',
-                vendedor: (document.getElementById('adminVentaRetailVendedorEx') || {}).value || ''
+                vendedor: (document.getElementById('adminVentaRetailVendedorEx') || {}).value || '',
+                fechaRaw: fechaRawDesdeIso((document.getElementById('adminVentaRetailFechaEx') || {}).value),
+                fechaIso: (document.getElementById('adminVentaRetailFechaEx') || {}).value || ''
             };
         }
 
@@ -860,6 +894,7 @@
                             clienteKey: cfgMayoreo.clienteKey,
                             comprador: metaVenta.cliente,
                             metodoPago: metodoPagoDesdeEtiquetaNaty(metaVenta.cuenta || 'Efectivo'),
+                            fechaIso: metaVenta.fechaIso || '',
                             items: items
                         });
                         if (!rMay.ok) {

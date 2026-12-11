@@ -589,26 +589,38 @@
             '<div class="admin-panel-head"><h3>Sucursales</h3></div>' +
             '<div id="adminSucursalesTabs" class="admin-suc-tabs"></div>' +
             '<div class="admin-suc-toolbar">' +
-            '<button type="button" class="admin-btn admin-btn-primary" id="adminSucAgregar">Agregar desde inventario</button></div>' +
+            '<button type="button" class="admin-btn admin-btn-primary admin-suc-agregar" id="adminSucAgregar">Agregar desde inventario</button></div>' +
             '<div id="adminSucursalesLista"></div></div>';
 
         var root = container;
+        var sesion = (mount._sesion = (mount._sesion || 0) + 1);
+
+        function sigueAqui() {
+            return mount._sesion === sesion && root.isConnected;
+        }
 
         function refrescarTodo(res) {
             var p = opts.onInventarioChanged ? opts.onInventarioChanged(res) : Promise.resolve();
             Promise.resolve(p).finally(function () { pintar(root); });
         }
 
-        var syncP = (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.syncSucursales)
-            ? ObebeAdminModulosCloud.syncSucursales()
-            : Promise.resolve();
+        pintar(root);
+
+        var syncFn = global.ObebeAdminModulosCloud &&
+            (ObebeAdminModulosCloud.syncSucursalesSoloLectura || ObebeAdminModulosCloud.syncSucursales);
+        var syncP = syncFn ? syncFn() : Promise.resolve();
         syncP.finally(function () {
+            if (!sigueAqui()) return;
             if (global.ObebeSucursalesStore && ObebeSucursalesStore.sincronizarConInventario) {
                 ObebeSucursalesStore.sincronizarConInventario(getFilas());
             }
-            descontarSucursalesDelInventario().finally(function () {
+            if (sigueAqui()) pintar(root);
+            descontarSucursalesDelInventario().then(function (hubo) {
+                if (!sigueAqui() || !hubo) return;
                 var aviso = opts.onInventarioChanged ? opts.onInventarioChanged() : null;
-                Promise.resolve(aviso).finally(function () { pintar(root); });
+                Promise.resolve(aviso).finally(function () {
+                    if (sigueAqui()) pintar(root);
+                });
             });
         });
 
@@ -651,12 +663,12 @@
 
         function descontarSucursalesDelInventario() {
             if (!global.ObebeSucursalesStore || !ObebeAdminData.actualizarStockFila) {
-                return Promise.resolve();
+                return Promise.resolve(false);
             }
             var lineas = ObebeSucursalesStore.getAll().filter(function (l) {
                 return !l.stockDescontado && (l.cantidad || 0) > 0;
             });
-            if (!lineas.length) return Promise.resolve();
+            if (!lineas.length) return Promise.resolve(false);
             var grupos = {};
             lineas.forEach(function (l) {
                 var f = filaDeLinea(l);
@@ -667,6 +679,7 @@
             });
             var chain = Promise.resolve();
             var fallos = [];
+            var hubo = false;
             Object.keys(grupos).forEach(function (k) {
                 chain = chain.then(function () {
                     var g = grupos[k];
@@ -684,6 +697,7 @@
                             fallos.push(g.fila.nombre || 'Artículo');
                             return;
                         }
+                        hubo = true;
                         g.fila.stock = nuevo;
                         if (g.fila.celdas && ObebeAdminData.idxInventario) {
                             var idx = ObebeAdminData.idxInventario();
@@ -699,12 +713,14 @@
                 });
             });
             return chain.then(function () {
-                if (!fallos.length) return;
-                ObebeAdminDialog.alert({
-                    title: 'Stock',
-                    message: 'No se pudo descontar del inventario: ' + fallos.join(', '),
-                    confirmText: 'Ok'
-                });
+                if (fallos.length) {
+                    ObebeAdminDialog.alert({
+                        title: 'Stock',
+                        message: 'No se pudo descontar del inventario: ' + fallos.join(', '),
+                        confirmText: 'Ok'
+                    });
+                }
+                return hubo;
             });
         }
 

@@ -271,7 +271,7 @@
             return;
         }
         if (parseFloat(String(campos.precio).replace(',', '.')) < 0) {
-            if (err) err.textContent = 'El precio no puede ser negativo. Registra gastos en el módulo Gastos.';
+            if (err) err.textContent = 'El precio no puede ser negativo.';
             return;
         }
         if (err) err.textContent = '';
@@ -332,13 +332,12 @@
     function barraSeleccion(editable) {
         if (!editable || !opts.seleccionAlEditar) return '';
         if (!modoSeleccion) {
+            if (opts.editarEnBuscador) return '';
             return '<div class="admin-vr-bulk">' +
                 '<button type="button" class="admin-btn admin-btn-primary admin-btn-compact" id="adminVrModoEditar">Editar</button></div>';
         }
         var n = idsSeleccionados().length;
         return '<div class="admin-vr-bulk">' +
-            '<label class="admin-vr-sel-all"><input type="checkbox" id="adminVrSelAll" aria-label="Seleccionar ventas visibles"> ' +
-            'Seleccionar visibles</label>' +
             '<button type="button" class="admin-btn admin-btn-danger admin-btn-compact" id="adminVrBorrarSel"' +
             (n ? '' : ' disabled') + '>Borrar seleccionadas (' + n + ')</button>' +
             '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" id="adminVrModoListo">Listo</button></div>';
@@ -348,7 +347,9 @@
         limite = limite || 500;
         var slice = ventas.slice(0, limite);
         var seleccionActiva = editable && puedeSeleccionar();
+        var editIzq = !!(editable && opts.editarALaIzquierda && !seleccionActiva);
         var selHead = seleccionActiva ? '<th class="admin-vr-sel-col" aria-hidden="true"></th>' : '';
+        var editHead = editIzq ? '<th class="admin-vr-edit-izq" aria-label="Editar"></th>' : '';
         var accHead = editable ? '<th>Opciones</th>' : '';
         var rows = slice.map(function (v) {
             var id = ventaId(v);
@@ -366,7 +367,7 @@
                     acc = '<td class="admin-vr-acciones">—</td>';
                 } else {
                     acc = '<td class="admin-vr-acciones">' +
-                        '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-vr-edit="' + id + '">Editar</button> ' +
+                        (editIzq ? '' : '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-vr-edit="' + id + '">Editar</button> ') +
                         '<button type="button" class="admin-btn admin-btn-danger admin-btn-sm" data-vr-del="' + id + '">Borrar</button>' +
                         '</td>';
                 }
@@ -375,8 +376,14 @@
                 acc = '<td>—</td>';
             }
             var marcada = seleccionActiva && id && seleccionVentas[id] ? ' class="admin-vr-row-sel"' : '';
+            var editCell = '';
+            if (editIzq) {
+                editCell = id
+                    ? '<td class="admin-vr-edit-izq"><button type="button" class="admin-btn admin-btn-ghost admin-vr-edit-mini" data-vr-edit="' + id + '">Editar</button></td>'
+                    : '<td class="admin-vr-edit-izq">—</td>';
+            }
             var refV = ObebeAdminData.refParaArticulo(v);
-            return '<tr data-venta-id="' + id + '"' + marcada + '>' + sel +
+            return '<tr data-venta-id="' + id + '"' + marcada + '>' + editCell + sel +
                 '<td>' + esc(ObebeAdminData.formatoFecha(v.fechaIso, v.fechaRaw)) + '</td>' +
                 '<td>' + (refV ? esc(String(refV)) : '—') + '</td>' +
                 '<td class="admin-venta-col-articulo">' + esc(v.nombre) + '</td><td>' + esc(v.tipo) + '</td>' +
@@ -390,10 +397,11 @@
         var extra = ventas.length > limite
             ? '<p class="admin-vr-hint">Mostrando ' + limite + ' de ' + ventas.length + '.</p>'
             : '';
-        var colSpan = editable ? (seleccionActiva ? 16 : 15) : 14;
+        var colSpan = (editable ? (seleccionActiva ? 16 : 15) : 14) + (editIzq ? 1 : 0);
         return barraSeleccion(editable) + extra +
-            '<div class="admin-table-wrap admin-table-wrap--ventas-reg"><table class="admin-table admin-table-ventas"><thead><tr>' +
-            selHead +
+            '<div class="admin-table-wrap admin-table-wrap--ventas-reg"><table class="admin-table admin-table-ventas' +
+            (editIzq ? ' admin-table-ventas--edit-izq' : '') + '"><thead><tr>' +
+            editHead + selHead +
             '<th>Fecha</th><th>Ref</th><th>Artículo</th><th>Tipo</th><th>Precio</th><th>Talla</th><th>Color</th>' +
             '<th>Cat.</th><th>Cliente</th><th>Vendedor</th><th>' + (opts.edicionMayoreo ? 'Método de pago' : 'Quien tiene el dinero') + '</th>' +
             '<th>Red</th><th>Link</th><th>Tel.</th>' + accHead +
@@ -541,24 +549,8 @@
 
     function onTableChange(ev) {
         var root = ev.currentTarget;
-        var all = ev.target.id === 'adminVrSelAll' ? ev.target : null;
-        if (all && root) {
-            root.querySelectorAll('.admin-vr-sel').forEach(function (cb) {
-                var id = parseInt(cb.getAttribute('data-id'), 10);
-                if (!id) return;
-                var v = findVenta(id);
-                if (v && !filaVentaSeleccionable(v)) return;
-                seleccionVentas[id] = !!all.checked;
-                cb.checked = !!all.checked;
-                var tr = cb.closest('tbody tr');
-                if (tr) tr.classList.toggle('admin-vr-row-sel', !!all.checked);
-            });
-            var btnAll = root.querySelector('#adminVrBorrarSel');
-            var nAll = idsSeleccionados().length;
-            if (btnAll) {
-                btnAll.disabled = !nAll;
-                btnAll.textContent = 'Borrar seleccionadas (' + nAll + ')';
-            }
+        if (ev.target && ev.target.id === 'adminVrSelAll') {
+            ev.target.checked = false;
             return;
         }
         var cb = ev.target.classList && ev.target.classList.contains('admin-vr-sel') ? ev.target : null;
@@ -585,11 +577,22 @@
         if (!el) return;
         mountEl = el;
         opts = options || {};
+        if (opts.resetSeleccion) {
+            modoSeleccion = false;
+            seleccionVentas = {};
+        }
         var editable = edicionVentasLista();
         var list = ventas || [];
 
+        function syncEditarBuscador() {
+            if (!opts.editarEnBuscador) return;
+            var ext = document.getElementById('adminVrModoEditar');
+            if (ext) ext.hidden = !!modoSeleccion;
+        }
+
         function pintar(lista) {
             el.innerHTML = tablaHtml(lista, opts.limite || 500, editable);
+            syncEditarBuscador();
         }
 
         repintarTabla = function () {
@@ -612,6 +615,18 @@
             el._vrBound = true;
             el.addEventListener('click', onTableClick);
             el.addEventListener('change', onTableChange);
+        }
+        if (opts.editarEnBuscador) {
+            var extEdit = document.getElementById('adminVrModoEditar');
+            if (extEdit && !extEdit._vrBound) {
+                extEdit._vrBound = true;
+                extEdit.addEventListener('click', function () {
+                    modoSeleccion = true;
+                    seleccionVentas = {};
+                    if (repintarTabla) repintarTabla();
+                });
+            }
+            syncEditarBuscador();
         }
     }
 
