@@ -2679,6 +2679,10 @@
         if (stockMeta && stockMeta.inventarioId && !(parseInt(v.inventarioDbId, 10) > 0)) {
             v.inventarioDbId = stockMeta.inventarioId;
         }
+        if (!(parseNum(v.precioOriginal) > 0) && norm(v.tipo) === 'apartado') {
+            var origAp = precioOriginalApartadoDeVenta(v);
+            if (origAp > 0) v.precioOriginal = origAp;
+        }
         v.linkVisible = raw
             .replace(/\[\[orig:[\d.]+\]\]/g, '')
             .replace(/\[\[stock:\d+:-?\d+\]\]/g, '')
@@ -3085,7 +3089,7 @@
         campos = campos || {};
         var fechaRaw = String(campos.fechaRaw || '').trim() || fechaTextoHoyVentas();
         var precio = parseNum(campos.precio);
-        return {
+        return decorarVentaPrecioOriginal({
             fechaIso: parseFechaVenta(fechaRaw) || fechaLocalIso(new Date()),
             fechaRaw: fechaRaw,
             nombre: String(campos.nombre || '').trim(),
@@ -3101,7 +3105,7 @@
             link: String(campos.link || '').trim(),
             telefono: String(campos.telefono || '').trim(),
             filaSheet: ventaId || 0
-        };
+        });
     }
 
     function reemplazarVentaEnEstado(ventaId, nuevo) {
@@ -3355,6 +3359,112 @@
                 return { ok: false, error: (res && res.error) || 'No se pudo bajar stock.' };
             }
             return { ok: true, fila: f, stock: nuevo };
+        });
+    }
+
+    function claveStockApartado(p) {
+        if (!p) return '';
+        if (String(p.inventarioId || '').trim()) return 'id:' + String(p.inventarioId).trim();
+        var fs = parseInt(p.filaSheet, 10) || 0;
+        return fs ? 'fs:' + fs : '';
+    }
+
+    function qtyYaDescontadaApartado(p) {
+        if (!p || !claveStockApartado(p)) return 0;
+        var q = parseInt(p.cantidad, 10) > 0 ? parseInt(p.cantidad, 10) : 1;
+        if (p.stockDescontado) {
+            var sc = parseInt(p.stockCantidad, 10);
+            return sc > 0 ? sc : q;
+        }
+        if (p.entregada) return q;
+        return 0;
+    }
+
+    /** Baja o devuelve stock al guardar, editar o borrar un apartado. */
+    function aplicarStockApartado(antes, despues) {
+        var oldQty = {};
+        var newQty = {};
+        function sumar(map, k, n) {
+            if (!k || !n) return;
+            map[k] = (map[k] || 0) + n;
+        }
+        (antes || []).forEach(function (p) {
+            sumar(oldQty, claveStockApartado(p), qtyYaDescontadaApartado(p));
+        });
+        (despues || []).forEach(function (p) {
+            var q = parseInt(p.cantidad, 10) > 0 ? parseInt(p.cantidad, 10) : 1;
+            sumar(newQty, claveStockApartado(p), q);
+        });
+        var keys = {};
+        Object.keys(oldQty).forEach(function (k) { keys[k] = true; });
+        Object.keys(newQty).forEach(function (k) { keys[k] = true; });
+        var cambios = [];
+        var omitidos = {};
+        var error = '';
+        Object.keys(keys).forEach(function (k) {
+            if (error) return;
+            var deltaInv = (oldQty[k] || 0) - (newQty[k] || 0);
+            if (!deltaInv) return;
+            var sample = null;
+            (despues || []).concat(antes || []).some(function (p) {
+                if (claveStockApartado(p) === k) {
+                    sample = p;
+                    return true;
+                }
+                return false;
+            });
+            var f = buscarFilaInventarioApartado(sample);
+            if (!f || !f.filaSheet) {
+                omitidos[k] = true;
+                return;
+            }
+            if (deltaInv < 0 && (f.stock || 0) < -deltaInv) {
+                if ((f.stock || 0) <= 0 && (f.earlyAccess || f.soloComprasEarly)) {
+                    omitidos[k] = true;
+                    return;
+                }
+                error = 'Stock insuficiente de ' + (f.nombre || 'artículo') +
+                    ' (hay ' + (f.stock || 0) + ', se necesitan ' + (-deltaInv) + ').';
+                return;
+            }
+            cambios.push({ fila: f, delta: deltaInv });
+        });
+        if (error) return Promise.resolve({ ok: false, error: error });
+        var chain = Promise.resolve();
+        cambios.forEach(function (c) {
+            chain = chain.then(function () {
+                return actualizarStockFila(c.fila.filaSheet, null, {
+                    delta: c.delta,
+                    fila: c.fila,
+                    inventarioDbId: c.fila.inventarioDbId,
+                    tipoMovimiento: 'apartado',
+                    referencia: 'apartado',
+                    silent: true
+                }).then(function (res) {
+                    if (!res || res.ok === false) {
+                        throw new Error((res && res.error) || 'No se pudo actualizar el stock.');
+                    }
+                });
+            });
+        });
+        return chain.then(function () {
+            var prendas = (despues || []).map(function (p) {
+                var copy = Object.assign({}, p);
+                var ck = claveStockApartado(copy);
+                if (ck && !omitidos[ck]) {
+                    copy.stockDescontado = true;
+                    copy.stockCantidad = parseInt(copy.cantidad, 10) > 0 ? parseInt(copy.cantidad, 10) : 1;
+                    copy.generico = false;
+                } else {
+                    copy.stockDescontado = false;
+                    copy.stockCantidad = 0;
+                    copy.generico = true;
+                }
+                return copy;
+            });
+            return { ok: true, prendas: prendas };
+        }).catch(function (e) {
+            return { ok: false, error: (e && e.message) || String(e) };
         });
     }
 
@@ -4329,6 +4439,7 @@
             var guardada = res && res.venta
                 ? Object.assign({}, res.venta, { filaSheet: res.venta.filaSheet || id })
                 : ventaObjetoDesdeCampos(campos, id);
+            decorarVentaPrecioOriginal(guardada);
             reemplazarVentaEnEstado(id, guardada);
             return Object.assign({}, res || {}, { ok: true, venta: guardada });
         }).catch(function (err) {
@@ -4380,7 +4491,10 @@
             venta: campos,
             ajustarStock: opts.ajustarStock !== false
         }).then(function (res) {
-            if (res.venta) insertarVentaEnEstado(res.venta);
+            if (res.venta) {
+                decorarVentaPrecioOriginal(res.venta);
+                insertarVentaEnEstado(res.venta);
+            }
             if (res.stock && res.stock.matched && res.stock.row != null && res.stock.stock != null) {
                 aplicarStockUpdateEnEstado([{ row: res.stock.row, stock: res.stock.stock }]);
             }
@@ -5795,6 +5909,31 @@
             .slice(0, limite);
     }
 
+    function precioOriginalDeApartado(apartado) {
+        apartado = apartado || {};
+        var total = parseNum(apartado.totalAPagar);
+        if (total > 0) return total;
+        var sum = 0;
+        (apartado.prendas || []).forEach(function (p) {
+            var q = parseInt(p.cantidad, 10) > 0 ? parseInt(p.cantidad, 10) : 1;
+            sum += parseNum(p.precio) * q;
+        });
+        return Math.round(sum * 100) / 100;
+    }
+
+    function precioOriginalApartadoDeVenta(v) {
+        if (!v || !global.ObebeApartadosStore || !ObebeApartadosStore.getAll) return 0;
+        var nombre = norm(v.nombre);
+        var cli = norm(v.cliente);
+        if (!nombre || !cli) return 0;
+        var hits = ObebeApartadosStore.getAll().filter(function (ap) {
+            if (!ap || norm(ap.cliente) !== cli) return false;
+            return norm(resumenApartadoParaVenta(ap).nombre) === nombre;
+        });
+        if (!hits.length) return 0;
+        return precioOriginalDeApartado(hits[0]);
+    }
+
     function resumenApartadoParaVenta(apartado) {
         apartado = apartado || {};
         var prendas = apartado.prendas || [];
@@ -5842,7 +5981,7 @@
             vendedor: String(pago.vendedor || '').trim(),
             cuenta: String(pago.cuenta || '').trim(),
             redSocial: apartado.redSocial || '',
-            link: apartado.link || '',
+            link: linkConPrecioOriginal(apartado.link || '', monto, precioOriginalDeApartado(apartado)),
             telefono: apartado.telefono || ''
         };
         return crearVentaLineaManual(campos, { ajustarStock: false }).then(function (res) {
@@ -5880,7 +6019,11 @@
             vendedor: String(pago.vendedor || '').trim(),
             cuenta: String(pago.cuenta || '').trim(),
             redSocial: prev.redSocial || (apartado && apartado.redSocial) || '',
-            link: prev.link || (apartado && apartado.link) || '',
+            link: linkConPrecioOriginal(
+                prev.link || (apartado && apartado.link) || '',
+                monto,
+                precioOriginalDeApartado(apartado)
+            ),
             telefono: prev.telefono || (apartado && apartado.telefono) || ''
         };
         return actualizarVentaLinea(ventaId, campos).then(function (res) {
@@ -6100,6 +6243,7 @@
         buscarFilaInventarioApartado: buscarFilaInventarioApartado,
         recibirPrendaApartadoEnInventario: recibirPrendaApartadoEnInventario,
         entregarPrendaApartadoInventario: entregarPrendaApartadoInventario,
+        aplicarStockApartado: aplicarStockApartado,
         ventaCamposDesdeObj: ventaCamposDesdeObj,
         edicionVentasHabilitada: edicionVentasHabilitada,
         actualizarStockFila: actualizarStockFila,

@@ -61,7 +61,10 @@
 
     function getAll() {
         var arr = leerJson([]);
-        return Array.isArray(arr) ? arr : [];
+        if (!Array.isArray(arr)) return [];
+        return arr.filter(function (a) {
+            return a && a.id && a.id !== 'obebe-apartados-deleted-blob';
+        });
     }
 
     function getById(id) {
@@ -102,6 +105,9 @@
             precio: parseMonto(p.precio),
             stockRecibido: !!p.stockRecibido,
             stockRecibidoEn: p.stockRecibidoEn || null,
+            stockDescontado: !!p.stockDescontado,
+            stockCantidad: parseInt(p.stockCantidad, 10) > 0 ? parseInt(p.stockCantidad, 10) : 0,
+            generico: !!p.generico && !String(p.inventarioId || '').trim() && !(parseInt(p.filaSheet, 10) > 0),
             entregada: !!p.entregada,
             entregadaEn: p.entregadaEn || null
         };
@@ -238,6 +244,9 @@
     }
 
     function removeApartado(id) {
+        if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.marcarApartadoBorrado) {
+            ObebeAdminModulosCloud.marcarApartadoBorrado(id);
+        }
         guardar(getAll().filter(function (a) { return a.id !== id; }));
     }
 

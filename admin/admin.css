@@ -3821,7 +3821,7 @@ body.admin-ped-filtros-open {
     background: none;
     border: none;
     padding: 0;
-    color: var(--admin-accent);
+    color: var(--admin-ok);
     font: inherit;
     font-weight: 650;
     cursor: pointer;
@@ -4340,16 +4340,59 @@ body.admin-suc-modal-open {
 }
 
 .admin-vr-pago-fila input[type="date"] {
+    display: block;
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
 }
 
 @media (max-width: 720px) {
     .admin-vr-pago-fila {
         flex-wrap: wrap;
+        width: 100%;
+        min-width: 0;
     }
 
     .admin-vr-pago-fila .admin-field {
         flex: 1 1 calc(50% - 0.4rem);
+        max-width: calc(50% - 0.4rem);
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    .admin-vr-pago-fila .admin-field:last-child {
+        margin-left: auto;
+    }
+
+    .admin-vr-pago-fila input[type="date"] {
+        position: relative;
+        font-size: 0.85rem;
+        line-height: 1.2;
+        padding: 0.55rem 1.7rem 0.55rem 0.45rem;
+        appearance: none;
+        -webkit-appearance: none;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa3af' stroke-width='2'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 0.4rem center;
+        background-size: 0.95rem;
+    }
+
+    .admin-vr-pago-fila input[type="date"]::-webkit-datetime-edit,
+    .admin-vr-pago-fila input[type="date"]::-webkit-datetime-edit-fields-wrapper,
+    .admin-vr-pago-fila input[type="date"]::-webkit-date-and-time-value {
+        min-width: 0;
+        padding: 0;
+    }
+
+    .admin-vr-pago-fila input[type="date"]::-webkit-calendar-picker-indicator {
+        opacity: 0;
+        position: absolute;
+        right: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        cursor: pointer;
     }
 }
 
@@ -5440,6 +5483,13 @@ body.admin-mayoreo-envio-lock {
     min-width: 7rem;
 }
 
+.admin-ap-generico-hint {
+    display: block;
+    margin-top: 0.2rem;
+    font-size: 0.75rem;
+    line-height: 1.2;
+}
+
 .admin-apartado-prenda-row .admin-field-select-otro {
     flex: 0 1 6.5rem;
     min-width: 5.2rem;
@@ -5478,6 +5528,10 @@ body.admin-mayoreo-envio-lock {
     max-height: min(52vh, 28rem);
     overflow-y: auto;
     margin: 0.5rem 0;
+}
+
+.admin-apartado-prendas-block--modal .admin-apartado-total-row {
+    margin: 0.35rem 0 0;
 }
 
 .admin-apartado-prenda-row .admin-field-narrow {
@@ -6050,6 +6104,26 @@ body.admin-mayoreo-envio-lock {
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.03em;
+}
+
+.admin-ap-col-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 0 0 0.35rem;
+}
+
+.admin-ap-col-head h4 {
+    margin: 0;
+}
+
+.admin-ap-prenda-precio[readonly] {
+    background: transparent;
+    border-color: transparent;
+    color: inherit;
+    cursor: default;
+    pointer-events: none;
 }
 
 .admin-apartado-notas {

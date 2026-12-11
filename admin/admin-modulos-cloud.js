@@ -14,9 +14,12 @@
     var ENTREGAS_DELETED_BLOB_ID = 'obebe-entregas-deleted-blob';
     var KEY_ENTREGAS_DELETED = 'obebe_entregas_deleted_v1';
     var KEY_SUCURSALES_DELETED = 'obebe_sucursales_deleted_v1';
+    var KEY_APARTADOS_DELETED = 'obebe_apartados_deleted_v1';
+    var APARTADOS_DELETED_ID = 'obebe-apartados-deleted-blob';
 
     var pushTimers = {};
     var borradasPendientes = {};
+    var apartadosBorradosPendientes = {};
 
     function canSync() {
         return !!(global.ObebeAdminBackend &&
@@ -449,6 +452,136 @@
         });
     }
 
+    function leerApartadosBorradosLocal() {
+        try {
+            var raw = localStorage.getItem(KEY_APARTADOS_DELETED);
+            if (!raw) return {};
+            var o = JSON.parse(raw);
+            return o && typeof o === 'object' ? o : {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function guardarApartadosBorradosLocal(map) {
+        try {
+            localStorage.setItem(KEY_APARTADOS_DELETED, JSON.stringify(map || {}));
+        } catch (e) { /* ignore */ }
+    }
+
+    function fusionarApartadosBorrados() {
+        var out = Object.assign({}, leerApartadosBorradosLocal(), apartadosBorradosPendientes);
+        var args = Array.prototype.slice.call(arguments);
+        args.forEach(function (mapa) {
+            if (!mapa || typeof mapa !== 'object') return;
+            Object.keys(mapa).forEach(function (id) {
+                if (!id || id === APARTADOS_DELETED_ID) return;
+                var ts = Number(mapa[id]) || 0;
+                if (!out[id] || ts >= out[id]) out[id] = ts;
+            });
+        });
+        return out;
+    }
+
+    function esMarcadorApartadosBorrados(item) {
+        return !!(item && item.id === APARTADOS_DELETED_ID);
+    }
+
+    function partirApartados(arr) {
+        var items = [];
+        var deleted = {};
+        (arr || []).forEach(function (item) {
+            if (!item || !item.id) return;
+            if (esMarcadorApartadosBorrados(item)) {
+                if (item.deleted && typeof item.deleted === 'object') {
+                    deleted = fusionarApartadosBorrados(deleted, item.deleted);
+                }
+                return;
+            }
+            items.push(item);
+        });
+        return { items: items, deleted: deleted };
+    }
+
+    function filtrarApartadosBorrados(items, borradas) {
+        borradas = borradas || {};
+        return (items || []).filter(function (a) {
+            if (!a || !a.id || esMarcadorApartadosBorrados(a)) return false;
+            var delAt = Number(borradas[a.id]) || 0;
+            if (!delAt) return true;
+            return tsRegistro(a) > delAt;
+        });
+    }
+
+    function payloadApartados(items, borradas) {
+        var list = filtrarApartadosBorrados(items, borradas);
+        list.push({ id: APARTADOS_DELETED_ID, deleted: borradas || {} });
+        return list;
+    }
+
+    function syncApartados() {
+        if (!canSync()) return Promise.resolve(false);
+        return ObebeAdminBackend.callAdminApi('getAdminModuloBlob', { moduleKey: 'apartados' })
+            .then(asegurarOk)
+            .then(function (res) {
+                var cloud = partirApartados(Array.isArray(res.payload) ? res.payload : []);
+                var local = partirApartados(leerLocal(KEYS.apartados));
+                var borradas = fusionarApartadosBorrados(cloud.deleted, local.deleted);
+                var merged = filtrarApartadosBorrados(
+                    fusionarPorId(local.items, cloud.items),
+                    borradas
+                );
+                borradas = fusionarApartadosBorrados(borradas);
+                merged = filtrarApartadosBorrados(merged, borradas);
+                var payload = payloadApartados(merged, borradas);
+                guardarLocal(KEYS.apartados, payload);
+                guardarApartadosBorradosLocal(borradas);
+                return ObebeAdminBackend.callAdminApi('setAdminModuloBlob', {
+                    moduleKey: 'apartados',
+                    payload: payload
+                }).then(asegurarOk);
+            })
+            .then(function () { return true; })
+            .catch(function (err) {
+                console.warn('[admin-modulos-cloud] sync apartados', err);
+                return false;
+            });
+    }
+
+    function pushApartadosNow() {
+        if (!canSync()) return Promise.resolve(false);
+        var local = partirApartados(leerLocal(KEYS.apartados));
+        var borradas = fusionarApartadosBorrados(local.deleted);
+        var payload = payloadApartados(local.items, borradas);
+        guardarLocal(KEYS.apartados, payload);
+        guardarApartadosBorradosLocal(borradas);
+        return ObebeAdminBackend.callAdminApi('setAdminModuloBlob', {
+            moduleKey: 'apartados',
+            payload: payload
+        }).then(asegurarOk).then(function () { return true; }).catch(function (err) {
+            console.warn('[admin-modulos-cloud] push apartados', err);
+            return false;
+        });
+    }
+
+    function notifyApartadosSaved() {
+        if (!canSync()) return;
+        if (pushTimers.apartados) clearTimeout(pushTimers.apartados);
+        pushTimers.apartados = setTimeout(function () {
+            pushTimers.apartados = null;
+            pushApartadosNow();
+        }, 250);
+    }
+
+    function marcarApartadoBorrado(id) {
+        id = String(id || '').trim();
+        if (!id || id === APARTADOS_DELETED_ID) return;
+        apartadosBorradosPendientes[id] = Date.now();
+        var map = fusionarApartadosBorrados();
+        map[id] = apartadosBorradosPendientes[id];
+        guardarApartadosBorradosLocal(map);
+    }
+
     function syncModulo(moduleKey, localKey) {
         if (!canSync()) return Promise.resolve(false);
         return ObebeAdminBackend.callAdminApi('getAdminModuloBlob', { moduleKey: moduleKey })
@@ -687,7 +820,7 @@
 
     global.ObebeAdminModulosCloud = {
         canSync: canSync,
-        syncApartados: function () { return syncModulo('apartados', KEYS.apartados); },
+        syncApartados: syncApartados,
         syncEntregas: syncEntregasYSucursales,
         syncEntregasSoloLectura: syncEntregasSoloLectura,
         syncSucursales: syncEntregasYSucursales,
@@ -700,7 +833,8 @@
         syncCotizador: syncCotizador,
         syncCotizadorSoloLectura: syncCotizadorSoloLectura,
         pushCotizadorNow: pushCotizadorNow,
-        notifyApartadosSaved: function () { programarPush('apartados', KEYS.apartados); },
+        notifyApartadosSaved: notifyApartadosSaved,
+        marcarApartadoBorrado: marcarApartadoBorrado,
         notifyEntregasSaved: programarPushEntregas,
         notifySucursalesSaved: programarPushSucursales,
         notifyComprasSaved: programarPushCompras,

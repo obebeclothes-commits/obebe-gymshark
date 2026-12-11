@@ -1,6 +1,7 @@
 (function (global) {
     'use strict';
 
+    var VR_PAGE_SIZE = 100;
     var mountEl = null;
     var opts = {};
     var modalOpen = false;
@@ -343,9 +344,58 @@
             '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" id="adminVrModoListo">Listo</button></div>';
     }
 
-    function tablaHtml(ventas, limite, editable) {
-        limite = limite || 500;
-        var slice = ventas.slice(0, limite);
+    function usaPaginacionVentas() {
+        return !(opts.limite && opts.limite < VR_PAGE_SIZE);
+    }
+
+    function estadoPagina(el) {
+        if (!el._vrPage) el._vrPage = { page: 0, clave: null };
+        return el._vrPage;
+    }
+
+    function clavePaginaVentas() {
+        if (!usaPaginacionVentas()) return '';
+        return String((document.getElementById('adminSearchVentas') || {}).value || '');
+    }
+
+    function packPaginaVentas(ventas) {
+        var list = ventas || [];
+        var total = list.length;
+        if (!usaPaginacionVentas()) {
+            var n = opts.limite || VR_PAGE_SIZE;
+            return { slice: list.slice(0, n), page: 0, maxPage: 0, total: total, paginar: false };
+        }
+        var st = mountEl ? estadoPagina(mountEl) : { page: 0 };
+        var maxPage = Math.max(0, Math.ceil(total / VR_PAGE_SIZE) - 1);
+        var page = Math.max(0, parseInt(st.page, 10) || 0);
+        if (page > maxPage) page = maxPage;
+        st.page = page;
+        var start = page * VR_PAGE_SIZE;
+        return {
+            slice: list.slice(start, start + VR_PAGE_SIZE),
+            page: page,
+            maxPage: maxPage,
+            total: total,
+            paginar: total > VR_PAGE_SIZE
+        };
+    }
+
+    function htmlPagerVentas(pack) {
+        if (!pack || !pack.paginar) return '';
+        return '<div class="admin-inv-pager" role="navigation" aria-label="Paginación de ventas">' +
+            '<div class="admin-inv-pager-btns">' +
+            '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" data-vr-page="prev"' +
+            (pack.page <= 0 ? ' disabled' : '') + '>Anterior</button>' +
+            '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" data-vr-page="next"' +
+            (pack.page >= pack.maxPage ? ' disabled' : '') + '>Siguiente</button>' +
+            '</div>' +
+            '<span class="admin-muted-text admin-inv-pager-info">página ' + (pack.page + 1) +
+            ' de ' + (pack.maxPage + 1) + '</span></div>';
+    }
+
+    function tablaHtml(ventas, editable) {
+        var pack = packPaginaVentas(ventas);
+        var slice = pack.slice;
         var seleccionActiva = editable && puedeSeleccionar();
         var editIzq = !!(editable && opts.editarALaIzquierda && !seleccionActiva);
         var selHead = seleccionActiva ? '<th class="admin-vr-sel-col" aria-hidden="true"></th>' : '';
@@ -394,11 +444,8 @@
                 '<td>' + esc(v.redSocial) + '</td><td>' + linkCortoVentas(v.linkVisible != null ? v.linkVisible : v.link) + '</td>' +
                 '<td>' + esc(v.telefono) + '</td>' + acc + '</tr>';
         }).join('');
-        var extra = ventas.length > limite
-            ? '<p class="admin-vr-hint">Mostrando ' + limite + ' de ' + ventas.length + '.</p>'
-            : '';
         var colSpan = (editable ? (seleccionActiva ? 16 : 15) : 14) + (editIzq ? 1 : 0);
-        return barraSeleccion(editable) + extra +
+        return barraSeleccion(editable) + htmlPagerVentas(pack) +
             '<div class="admin-table-wrap admin-table-wrap--ventas-reg"><table class="admin-table admin-table-ventas' +
             (editIzq ? ' admin-table-ventas--edit-izq' : '') + '"><thead><tr>' +
             editHead + selHead +
@@ -427,6 +474,19 @@
     }
 
     function onTableClick(ev) {
+        var pageBtn = ev.target.closest && ev.target.closest('[data-vr-page]');
+        if (pageBtn && ev.currentTarget.contains(pageBtn)) {
+            if (pageBtn.disabled) return;
+            var st = estadoPagina(ev.currentTarget);
+            var dir = pageBtn.getAttribute('data-vr-page');
+            if (dir === 'prev' && st.page > 0) st.page -= 1;
+            else if (dir === 'next') st.page += 1;
+            else return;
+            if (repintarTabla) repintarTabla();
+            var head = ev.currentTarget.querySelector('.admin-table-ventas');
+            if (head && head.scrollIntoView) head.scrollIntoView({ block: 'start' });
+            return;
+        }
         var precioBtn = ev.target.closest('.admin-venta-precio-btn');
         if (precioBtn) {
             ev.preventDefault();
@@ -583,6 +643,14 @@
         }
         var editable = edicionVentasLista();
         var list = ventas || [];
+        var stPag = estadoPagina(el);
+        if (usaPaginacionVentas()) {
+            var clave = clavePaginaVentas();
+            if (clave !== stPag.clave) {
+                stPag.clave = clave;
+                stPag.page = 0;
+            }
+        }
 
         function syncEditarBuscador() {
             if (!opts.editarEnBuscador) return;
@@ -591,7 +659,7 @@
         }
 
         function pintar(lista) {
-            el.innerHTML = tablaHtml(lista, opts.limite || 500, editable);
+            el.innerHTML = tablaHtml(lista, editable);
             syncEditarBuscador();
         }
 

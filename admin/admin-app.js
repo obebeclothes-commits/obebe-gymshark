@@ -1199,7 +1199,7 @@
         if (!datosCache && id !== 'ventas_mayoreo' && id !== 'registrar_venta_mayoreo' &&
             id !== 'dashboard_mayoreo' && id !== 'mayoreo' &&
             id !== 'clientes_mayoreo' && id !== 'pedidos_mayoreo' &&
-            id !== 'compras' && id !== 'cotizador') {
+            id !== 'compras' && id !== 'cotizador' && id !== 'apartados') {
             elContent.innerHTML = '<div class="admin-loading">Cargando…</div>';
             cargarDatos(false).then(function () { renderModulo(id); }).catch(function (err) {
                 elContent.innerHTML = '<div class="admin-banner">' + esc(err.message) + '. Verifica que el Sheet sea público para lectura.</div>';
@@ -1229,6 +1229,9 @@
                 }
                 break;
             case 'apartados':
+                if (!datosCache) {
+                    datosCache = { filas: [], ventas: [], clientes: [], resumen: null, resumenVentas: null };
+                }
                 elContent.innerHTML = '<div id="adminApartadosMount"></div>';
                 ObebeAdminApartados.mount(document.getElementById('adminApartadosMount'), {
                     vendedor: (userActual && userActual.nombre) ? userActual.nombre : 'OBEBE',
