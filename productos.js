@@ -550,6 +550,64 @@ function precioVigenteProducto(producto) {
     return Number(producto && producto.precio) || 0;
 }
 
+/** Precio que se cobra. +20 y +50 solo al llegar a esas piezas; con menos, el precio original. */
+function precioCobroProducto(producto, totalPiezas) {
+    producto = producto || {};
+    var piezas = Math.max(0, parseInt(totalPiezas, 10) || 0);
+    var retail = Number(producto.precio) || 0;
+    var p20 = Number(producto.precioMayoreo) > 0 ? Number(producto.precioMayoreo) : 0;
+    var p50 = Number(producto.precioMayoreo50) > 0 ? Number(producto.precioMayoreo50) : 0;
+    if (piezas >= 50 && p50 > 0) return p50;
+    if (piezas >= 20 && p20 > 0) return p20;
+    if (piezas >= 20 && retail > 0 && !(p20 > 0 || p50 > 0)) {
+        return Math.round(retail * 0.9);
+    }
+    if (esProductoOfertaSemanal(producto)) {
+        var oferta = precioOfertaSemanalProducto(producto);
+        if (oferta > 0 && (retail <= 0 || oferta < retail)) return oferta;
+    }
+    return retail;
+}
+
+function camposPrecioItem(item) {
+    item = item || {};
+    var menudeo = Number(item.precioMenudeo) || 0;
+    var actual = Number(item.precio) || 0;
+    var p20 = Number(item.precioMayoreo) || 0;
+    if (!p20 && item.esMayoreo && menudeo > 0 && actual > 0 && actual < menudeo - 0.009) p20 = actual;
+    return {
+        precio: menudeo > 0 ? menudeo : actual,
+        precioMayoreo: p20,
+        precioMayoreo50: Number(item.precioMayoreo50) || 0,
+        mayoreo: !!item.mayoreo || !!item.esMayoreo || p20 > 0,
+        ofertaSemanal: !!item.ofertaSemanal || !!item.esOfertaSemanal,
+        precioOfertaSemanal: Number(item.precioOfertaSemanal) || 0
+    };
+}
+
+function aplicarPreciosPorPiezas(carrito) {
+    var piezas = 0;
+    (carrito || []).forEach(function (it) {
+        piezas += it && it.cantidad ? it.cantidad : 0;
+    });
+    return (carrito || []).map(function (item) {
+        if (!item) return item;
+        var producto = resolverProductoCarrito(item);
+        if (producto) {
+            item.precioMenudeo = Number(producto.precio) || item.precioMenudeo || 0;
+            item.precioMayoreo = Number(producto.precioMayoreo) || 0;
+            item.precioMayoreo50 = Number(producto.precioMayoreo50) || 0;
+            item.mayoreo = !!producto.mayoreo;
+            item.esMayoreo = !!producto.mayoreo;
+            item.esOfertaSemanal = esProductoOfertaSemanal(producto);
+            item.ofertaSemanal = !!producto.ofertaSemanal;
+            item.precioOfertaSemanal = Number(producto.precioOfertaSemanal) || 0;
+        }
+        item.precio = precioCobroProducto(producto || camposPrecioItem(item), piezas);
+        return item;
+    });
+}
+
 function htmlPrecioOfertaSemanalMarkup(producto, sinBadge) {
     if (!esProductoOfertaSemanal(producto)) return '';
     var retail = Number(producto.precio) || 0;
@@ -712,6 +770,7 @@ window.esModoColeccion = esModoColeccion;
 window.obtenerColeccionDeURL = obtenerColeccionDeURL;
 window.esProductoNuevoStock = esProductoNuevoStock;
 window.precioVigenteProducto = precioVigenteProducto;
+window.precioCobroProducto = precioCobroProducto;
 window.htmlPrecioProducto = htmlPrecioProducto;
 window.htmlPrecioListadoProducto = htmlPrecioListadoProducto;
 window.htmlPrecioOfertaSemanalMarkup = htmlPrecioOfertaSemanalMarkup;
@@ -1546,10 +1605,15 @@ function agregarAlCarrito(producto, opciones) {
             id: producto.id,
             inventarioFilaId: filaId || undefined,
             nombre: producto.nombre,
-            precio: precioVigenteProducto(producto),
+            precio: Number(producto.precio) || 0,
             precioMenudeo: producto.precio,
+            precioMayoreo: Number(producto.precioMayoreo) || 0,
+            precioMayoreo50: Number(producto.precioMayoreo50) || 0,
+            mayoreo: !!producto.mayoreo,
             esOfertaSemanal: esProductoOfertaSemanal(producto),
-            esMayoreo: (esModoMayoreo() && !!producto.mayoreo) || (esModoMayoreo50() && esProductoMayoreo50(producto)),
+            ofertaSemanal: !!producto.ofertaSemanal,
+            precioOfertaSemanal: Number(producto.precioOfertaSemanal) || 0,
+            esMayoreo: !!producto.mayoreo,
             talla: producto.talla,
             color: colorProducto,
             marca: producto.marca || '',
@@ -1558,7 +1622,8 @@ function agregarAlCarrito(producto, opciones) {
             categoria: producto.categoria || 'Hombre'
         });
     }
-    
+
+    carrito = aplicarPreciosPorPiezas(carrito);
     guardarCarrito(carrito);
     actualizarBadgeCarrito();
     renderizarCarrito();
@@ -1789,10 +1854,15 @@ function normalizarItemCarrito(item) {
         id: producto.id,
         inventarioFilaId: filaId,
         nombre: producto.nombre,
-        precio: precioVigenteProducto(producto),
+        precio: Number(producto.precio) || 0,
         precioMenudeo: producto.precio,
+        precioMayoreo: Number(producto.precioMayoreo) || 0,
+        precioMayoreo50: Number(producto.precioMayoreo50) || 0,
+        mayoreo: !!producto.mayoreo,
         esOfertaSemanal: esProductoOfertaSemanal(producto),
-        esMayoreo: (esModoMayoreo() && !!producto.mayoreo) || (esModoMayoreo50() && esProductoMayoreo50(producto)),
+        ofertaSemanal: !!producto.ofertaSemanal,
+        precioOfertaSemanal: Number(producto.precioOfertaSemanal) || 0,
+        esMayoreo: !!producto.mayoreo,
         talla: producto.talla,
         color: producto.color || '',
         marca: producto.marca || item.marca || '',
@@ -1805,7 +1875,7 @@ function normalizarItemCarrito(item) {
 function sincronizarCarritoConCatalogo() {
     var carrito = obtenerCarrito();
     if (!carrito.length) return;
-    var actualizado = carrito.map(normalizarItemCarrito).filter(function(x) { return !!x; });
+    var actualizado = aplicarPreciosPorPiezas(carrito.map(normalizarItemCarrito).filter(function(x) { return !!x; }));
     var cambio = actualizado.length !== carrito.length || actualizado.some(function(item, index) {
         return JSON.stringify(item) !== JSON.stringify(carrito[index]);
     });
@@ -1864,10 +1934,9 @@ function enviarMensajeWhatsApp() {
     let total = 0;
 
     carrito.forEach((item, index) => {
-        const producto = resolverProductoCarrito(item) || item;
-        const precioUnitario = typeof precioVigenteProducto === 'function'
-            ? precioVigenteProducto(producto)
-            : Number(item.precio) || 0;
+        const producto = resolverProductoCarrito(item) || camposPrecioItem(item);
+        const piezasPedido = carrito.reduce(function (s, it) { return s + (it.cantidad || 0); }, 0);
+        const precioUnitario = precioCobroProducto(producto, piezasPedido);
         const subtotal = precioUnitario * item.cantidad;
         total += subtotal;
         const rutaDetalle = 'producto.html?id=' + encodeURIComponent(producto.id) +

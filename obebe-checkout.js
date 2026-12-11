@@ -31,22 +31,46 @@
         return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
     }
 
+    function precioSegunPiezas(item, piezas) {
+        var menudeo = Number(item.precioMenudeo) || 0;
+        var actual = Number(item.precio) || 0;
+        var p20 = Number(item.precioMayoreo) || 0;
+        var p50 = Number(item.precioMayoreo50) || 0;
+        if (!p20 && item.esMayoreo && menudeo > 0 && actual > 0 && actual < menudeo - 0.009) p20 = actual;
+        var retail = menudeo > 0 ? menudeo : actual;
+        if (piezas >= 50 && p50 > 0) return p50;
+        if (piezas >= 20 && p20 > 0) return p20;
+        if (piezas >= 20 && retail > 0 && !(p20 > 0 || p50 > 0)) return Math.round(retail * 0.9);
+        if (item.esOfertaSemanal && actual > 0 && (retail <= 0 || actual < retail)) return actual;
+        if ((item.esMayoreo || item.mayoreo) && retail > 0 && piezas < 20) return retail;
+        return actual > 0 ? actual : retail;
+    }
+
     function itemsCheckout(carrito) {
-        return (carrito || [])
-            .map(function (item) {
-                return {
-                    inventarioFilaId: filaIdDe(item),
-                    cantidad: Math.max(1, parseInt(item.cantidad, 10) || 1),
-                    id: item.id,
-                    nombre: item.nombre || 'Producto',
-                    talla: item.talla || '',
-                    color: item.color || '',
-                    precio: Number(item.precio) || 0,
-                    imagen1: item.imagen1 || '',
-                    tipo: item.tipo || ''
-                };
-            })
-            .filter(function (it) { return it.inventarioFilaId > 0; });
+        var base = (carrito || []).map(function (item) {
+            return {
+                inventarioFilaId: filaIdDe(item),
+                cantidad: Math.max(1, parseInt(item.cantidad, 10) || 1),
+                id: item.id,
+                nombre: item.nombre || 'Producto',
+                talla: item.talla || '',
+                color: item.color || '',
+                precio: Number(item.precio) || 0,
+                precioMenudeo: Number(item.precioMenudeo) || 0,
+                precioMayoreo: Number(item.precioMayoreo) || 0,
+                precioMayoreo50: Number(item.precioMayoreo50) || 0,
+                esMayoreo: !!item.esMayoreo || !!item.mayoreo,
+                mayoreo: !!item.mayoreo || !!item.esMayoreo,
+                esOfertaSemanal: !!item.esOfertaSemanal,
+                imagen1: item.imagen1 || '',
+                tipo: item.tipo || ''
+            };
+        }).filter(function (it) { return it.inventarioFilaId > 0; });
+        var piezas = base.reduce(function (s, it) { return s + it.cantidad; }, 0);
+        base.forEach(function (it) {
+            it.precio = precioSegunPiezas(it, piezas);
+        });
+        return base;
     }
 
     function formatearPrecio(n) {
