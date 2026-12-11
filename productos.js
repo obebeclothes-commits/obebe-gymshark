@@ -1581,7 +1581,7 @@ function agregarAlCarrito(producto, opciones) {
         console.warn('[carrito] Producto sin inventarioFilaId; se usará fallback id+talla+color.', producto && producto.nombre);
     }
 
-    const carrito = obtenerCarrito();
+    let carrito = obtenerCarrito();
     const colorProducto = producto.color || '';
 
     const cantidadEnCarrito = carrito.reduce(function (sum, item) {
