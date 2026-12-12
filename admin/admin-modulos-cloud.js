@@ -320,6 +320,33 @@
         return { ok: true, quitados: n };
     }
 
+    /**
+     * NATY: quita de su copia local las filas early "en pausa" (apartadas por un pedido) o pendientes
+     * que ya no están en la lista early que publica OBEBE; si no, reaparecían al borrar un pedido.
+     */
+    function purgarSombrasEarlyMayoreo(vigentes) {
+        var ids = {};
+        (vigentes || []).forEach(function (c) { if (c && c.id) ids[String(c.id)] = true; });
+        var local = leerLocal(KEYS.compras);
+        var quitar = 0;
+        var resto = local.filter(function (c) {
+            if (!c || c.enTienda) return true;
+            var sombra = c.earlyAccessSuspendidoPorPedido || c.mayoreoPublicarPendiente;
+            if (sombra && !ids[String(c.id)]) {
+                quitar += 1;
+                return false;
+            }
+            return true;
+        });
+        if (quitar) {
+            guardarLocal(KEYS.compras, resto);
+            try {
+                document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
+            } catch (e) { /* ignore */ }
+        }
+        return { ok: true, quitados: quitar };
+    }
+
     /** NATY (mayoreo): always prefer mayoreo_naty.comprasEarly over entregas (evita early viejo). */
     function syncComprasParaMayoreoCliente() {
         if (!canSync()) return Promise.resolve({ ok: false, offline: true });
@@ -712,13 +739,27 @@
         if (pushTimers.compras) clearTimeout(pushTimers.compras);
         pushTimers.compras = setTimeout(function () {
             pushTimers.compras = null;
-            pushComprasAhora().then(function () {
+            pushComprasProm = pushComprasAhora().then(function () {
                 if (global.ObebeAdminMayoreoCloud &&
                     ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) {
                     return ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty();
                 }
+            }).catch(function () { return null; }).then(function (r) {
+                pushComprasProm = null;
+                return r;
             });
         }, 700);
+    }
+
+    var pushComprasProm = null;
+
+    /** Cancela el guardado diferido de Compras que aún no salió y espera al que ya esté en curso. */
+    function cancelarYEsperarPushCompras() {
+        if (pushTimers.compras) {
+            clearTimeout(pushTimers.compras);
+            pushTimers.compras = null;
+        }
+        return Promise.resolve(pushComprasProm).catch(function () { return null; });
     }
 
     function marcarEntregaBorrada(id) {
@@ -828,6 +869,8 @@
         syncCompras: syncEntregasYSucursales,
         syncComprasParaMayoreoCliente: syncComprasParaMayoreoCliente,
         pushComprasAhora: pushComprasAhora,
+        cancelarYEsperarPushCompras: cancelarYEsperarPushCompras,
+        purgarSombrasEarlyMayoreo: purgarSombrasEarlyMayoreo,
         aplicarComprasEarlyEnLocal: aplicarComprasEarlyEnLocal,
         limpiarComprasEarlyEnLocal: limpiarComprasEarlyEnLocal,
         syncCotizador: syncCotizador,

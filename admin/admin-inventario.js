@@ -587,7 +587,10 @@
             if (state.modoEdicion) {
                 if (!state.mayoreoInventario) {
                     acciones +=
-                        '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" id="adminInvAddRow">+ Fila</button>' +
+                        '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" id="adminInvAddRow">+ Fila</button>';
+                }
+                if (!state.mayoreoInventario) {
+                    acciones +=
                         '<button type="button" class="admin-btn admin-btn-danger admin-btn-compact" id="adminInvDelRows">Eliminar</button>';
                 }
                 var cancelClass = state.mayoreoInventario
@@ -779,6 +782,41 @@
             ' title="Piezas apartadas (máx. ' + max + ')">' + opts + '</select></td>';
     }
 
+    /** Clientes de mayoreo para la lista de AA (NATY siempre + los de pedidos). */
+    function listaClientesAaInventario() {
+        var vistos = Object.create(null);
+        var out = [];
+        function add(nombre) {
+            var t = String(nombre || '').trim().toUpperCase();
+            if (!t || t === 'APARTADO' || t === 'MAYOREO' || vistos[t]) return;
+            vistos[t] = true;
+            out.push(t);
+        }
+        add((global.ObebeAdminData && ObebeAdminData.CLIENTE_MAYOREO_DEFAULT) || 'NATY');
+        try {
+            if (global.ObebeMayoreoPedidosStore && ObebeMayoreoPedidosStore.getPedidos) {
+                ObebeMayoreoPedidosStore.getPedidos().forEach(function (p) {
+                    if (p) add(p.clienteNombre || p.clienteKey);
+                });
+            }
+        } catch (e) { /* ignore */ }
+        return out;
+    }
+
+    function htmlSelectClienteAaInventario(f, colIdx, val) {
+        var actual = String(val || '').trim().toUpperCase();
+        var clientes = listaClientesAaInventario();
+        if (actual && actual !== 'APARTADO' && clientes.indexOf(actual) < 0) clientes.push(actual);
+        var opts = '<option value="">—</option>';
+        clientes.forEach(function (c) {
+            opts += '<option value="' + esc(c) + '"' + (actual === c ? ' selected' : '') + '>' + esc(c) + '</option>';
+        });
+        opts += '<option value="APARTADO"' + (actual === 'APARTADO' ? ' selected' : '') + '>APARTADO</option>';
+        return '<td class="admin-compras-aa-td">' +
+            '<select class="admin-inv-aa-cliente admin-compras-aa-cliente" data-key="' + esc(keyFila(f)) +
+            '" data-col="' + colIdx + '" title="Quién lo apartó">' + opts + '</select></td>';
+    }
+
     function valorGeneroUi(val) {
         var n = normSegmentoInv(val);
         var u = String(n || val || '').trim().toUpperCase();
@@ -814,7 +852,7 @@
             var rawAb = String(val || '').trim().toLowerCase();
             var qtyAb = 0;
             if (/^\d+$/.test(rawAb)) qtyAb = parseInt(rawAb, 10);
-            else if (/^(si|sí|true|x|apartado)$/i.test(rawAb) || aaTxt === 'apartado') qtyAb = 1;
+            else if (/^(si|sí|true|x|apartado)$/i.test(rawAb) || aaTxt) qtyAb = 1;
             if (!edit) {
                 return '<td class="admin-compras-apartado-td">' +
                     (qtyAb > 0 ? '<span class="admin-tag admin-tag-warn">' + esc(String(qtyAb)) + '</span>' : '—') +
@@ -824,8 +862,13 @@
             if (stockAbMax < 0) stockAbMax = 0;
             return htmlSelectApartadoInventario(f, colIdx, qtyAb, stockAbMax);
         }
-        if (colIdx === colAa && /apartado/i.test(String(val || '').trim())) {
-            return '<td><span class="admin-tag admin-tag-warn">Apartado</span></td>';
+        if (colIdx === colAa) {
+            if (edit && !state.mayoreoInventario) {
+                return htmlSelectClienteAaInventario(f, colIdx, val);
+            }
+            if (String(val || '').trim()) {
+                return '<td><span class="admin-tag admin-tag-warn">' + esc(String(val).trim().toUpperCase()) + '</span></td>';
+            }
         }
         var editCell = edit;
         if (editCell && state.mayoreoInventario && colIdx !== colPrecioInventario()) {
@@ -1161,11 +1204,35 @@
                 var colAa = (global.ObebeInventarioColumnas && ObebeInventarioColumnas.COL_AA_APARTADO != null)
                     ? ObebeInventarioColumnas.COL_AA_APARTADO : 26;
                 aplicarCambioCelda(container, fAb, colAb, nAb > 0 ? String(nAb) : '');
-                aplicarCambioCelda(container, fAb, colAa, nAb > 0 ? 'Apartado' : '');
+                var aaPrev = String((fAb.celdas && fAb.celdas[colAa]) || '').trim().toUpperCase();
+                aplicarCambioCelda(container, fAb, colAa, nAb > 0 ? (aaPrev || 'APARTADO') : '');
                 if (nAb > 0 && idxStockAb.carrusel != null) {
                     aplicarCambioCelda(container, fAb, idxStockAb.carrusel, '');
                 }
                 t.value = nAb > 0 ? String(nAb) : '';
+                return;
+            }
+            if (t.classList.contains('admin-inv-aa-cliente')) {
+                var kAa = t.getAttribute('data-key');
+                var colAaSel = parseInt(t.getAttribute('data-col'), 10);
+                var fAa = findFila(kAa);
+                if (!fAa) return;
+                var colAbSel = (global.ObebeInventarioColumnas && ObebeInventarioColumnas.COL_AB_APARTADO != null)
+                    ? ObebeInventarioColumnas.COL_AB_APARTADO : 27;
+                var vAa = String(t.value || '').trim().toUpperCase();
+                aplicarCambioCelda(container, fAa, colAaSel, vAa);
+                if (!vAa) {
+                    aplicarCambioCelda(container, fAa, colAbSel, '');
+                } else {
+                    var abActual = parseInt(String((fAa.celdas && fAa.celdas[colAbSel]) || '').trim(), 10);
+                    if (isNaN(abActual) || abActual < 1) aplicarCambioCelda(container, fAa, colAbSel, '1');
+                }
+                var rowAa = t.closest('tr');
+                var selAb = rowAa ? rowAa.querySelector('.admin-inv-apartado-qty') : null;
+                if (selAb) {
+                    var nuevoAb = String((fAa.celdas && fAa.celdas[colAbSel]) || '').trim();
+                    selAb.value = /^\d+$/.test(nuevoAb) ? nuevoAb : '';
+                }
                 return;
             }
             if (t.classList.contains('admin-inv-cell-select')) {
@@ -1511,7 +1578,37 @@
         return parseInt(f.inventarioDbId, 10) || parseInt(f.filaSheet, 10) || 0;
     }
 
+    /** Inventario de un cliente de mayoreo (NATY): borra sus líneas propias, no la base de Obebe. */
+    function ejecutarEliminarSeleccionMayoreo(keys, onReload, container) {
+        var ids = [];
+        keys.forEach(function (k) {
+            var f = findFila(k);
+            if (f && f.mayoreoLineaId) ids.push(f.mayoreoLineaId);
+        });
+        keys.forEach(function (k) { delete state.seleccion[k]; });
+        state.modoEliminar = false;
+        if (!ids.length || !global.ObebeMayoreoStore || !ObebeMayoreoStore.eliminarLineasMayoreo) {
+            state.msg = 'No se pudo identificar los artículos. Recarga el panel (Ctrl+F5).';
+            state.msgOk = false;
+            refreshUi(container, onReload);
+            return;
+        }
+        var r = ObebeMayoreoStore.eliminarLineasMayoreo(state.mayoreoInventario.clienteKey, ids);
+        state.msg = r && r.ok
+            ? 'Artículos eliminados del inventario (' + r.removed + ').'
+            : ((r && r.error) || 'No se pudo eliminar.');
+        state.msgOk = !!(r && r.ok);
+        state.modoEdicion = false;
+        var p = onReload ? Promise.resolve(onReload()) : Promise.resolve();
+        p.catch(function () { /* ignore */ }).then(function () {
+            refreshUi(container, onReload);
+        });
+    }
     function ejecutarEliminarSeleccion(keys, onReload, container) {
+        if (state.mayoreoInventario) {
+            ejecutarEliminarSeleccionMayoreo(keys, onReload, container);
+            return;
+        }
         var filasSheet = [];
         keys.forEach(function (k) {
             var f = findFila(k);

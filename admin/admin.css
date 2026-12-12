@@ -3295,6 +3295,23 @@ body.admin-ped-filtros-open {
     vertical-align: middle;
 }
 
+.admin-compras-aa-td {
+    text-align: center;
+    vertical-align: middle;
+}
+
+.admin-compras-aa-cliente {
+    min-width: 6.5rem;
+    max-width: 9rem;
+    padding: 0.25rem 0.3rem;
+    font: inherit;
+    font-size: 0.8rem;
+    border: 1px solid var(--admin-border, #ccc);
+    border-radius: 4px;
+    background: var(--admin-surface, #fff);
+    color: inherit;
+}
+
 .admin-compras-apartado-qty,
 .admin-inv-apartado-qty {
     width: 3.2rem;
@@ -3733,7 +3750,7 @@ body.admin-ped-filtros-open {
 }
 
 .admin-suc-modal--venta {
-    width: min(100%, 34rem);
+    width: min(100%, 42rem);
     max-height: min(100dvh, 100vh);
     margin: auto;
     align-self: center;
@@ -3742,6 +3759,15 @@ body.admin-ped-filtros-open {
 
 .admin-suc-venta-inner {
     overflow: auto;
+}
+
+.admin-suc-venta-cliente {
+    padding: 0.35rem 0 0.65rem;
+}
+
+.admin-suc-venta-cliente .admin-venta-retail-panel {
+    padding-left: 0;
+    padding-right: 0;
 }
 
 .admin-suc-venta-actions {

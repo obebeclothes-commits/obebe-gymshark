@@ -2621,8 +2621,65 @@
         return { inventarioId: inventarioId, unidades: unidades };
     }
 
+    /** Meta de venta hecha desde Sucursales: vuelve a la sucursal, no al inventario principal. */
+    function linkConMetaSucursal(link, line, unidades) {
+        link = String(link || '').replace(/\[\[suc:[^\]]+\]\]/g, '').trim();
+        if (!line) return link;
+        var sid = String(line.sucursalId || '').trim().replace(/:/g, '');
+        var sheet = parseInt(line.filaSheet, 10) || 0;
+        var db = parseInt(line.inventarioDbId, 10) || 0;
+        var u = Math.max(1, parseInt(unidades, 10) || 1);
+        if (!sid || (!sheet && !db)) return link;
+        return (link ? link + ' ' : '') + '[[suc:' + sid + ':' + sheet + ':' + db + ':' + u + ']]';
+    }
+
+    function metaSucursalDesdeLinkVenta(link) {
+        var m = String(link || '').match(/\[\[suc:([^:\]]+):(\d+):(\d+):(\d+)\]\]/);
+        if (!m) return null;
+        var sucursalId = String(m[1] || '').trim();
+        var filaSheet = parseInt(m[2], 10) || 0;
+        var inventarioDbId = parseInt(m[3], 10) || 0;
+        var unidades = parseInt(m[4], 10) || 0;
+        if (!sucursalId || (!filaSheet && !inventarioDbId) || unidades <= 0) return null;
+        return {
+            sucursalId: sucursalId,
+            filaSheet: filaSheet,
+            inventarioDbId: inventarioDbId,
+            unidades: unidades
+        };
+    }
+
+    function inferirSucursalIdDesdeVenta(v) {
+        if (!v) return '';
+        var meta = metaSucursalDesdeLinkVenta(v.link);
+        if (meta) return meta.sucursalId;
+        var cuenta = String(v.cuenta || '').trim().toLowerCase();
+        var red = String(v.redSocial || '').trim().toLowerCase();
+        var defs = listarSucursalesInventario ? listarSucursalesInventario() : [];
+        var i;
+        for (i = 0; i < defs.length; i++) {
+            var d = defs[i];
+            if (!d) continue;
+            if (d.cuenta && String(d.cuenta).trim().toLowerCase() === cuenta) return d.id;
+            if (d.redSocial && String(d.redSocial).trim().toLowerCase() === red) return d.id;
+            if (d.id === 'mercadolibre' && /mercado\s*libre/i.test(red)) return d.id;
+        }
+        return '';
+    }
+
     function ventaDebeDevolverStock(v) {
-        return !!(v && metaStockDesdeLinkVenta(v.link));
+        if (!v) return false;
+        if (metaStockDesdeLinkVenta(v.link)) return true;
+        if (metaSucursalDesdeLinkVenta(v.link)) return true;
+        // Ventas de sucursal anteriores al meta [[suc:…]]: sin baja de inventario principal.
+        if (!metaStockDesdeLinkVenta(v.link) && inferirSucursalIdDesdeVenta(v)) return true;
+        return false;
+    }
+
+    function ventaDevuelveASucursal(v) {
+        if (!v) return false;
+        if (metaStockDesdeLinkVenta(v.link)) return false;
+        return !!(metaSucursalDesdeLinkVenta(v.link) || inferirSucursalIdDesdeVenta(v));
     }
 
     function restaurarStockPorVentaLinea(v) {
@@ -2641,6 +2698,41 @@
             fila: hit,
             inventarioDbId: meta.inventarioId
         });
+    }
+
+    function restaurarStockSucursalPorVenta(v) {
+        if (!v || !global.ObebeSucursalesStore) return Promise.resolve(null);
+        var meta = metaSucursalDesdeLinkVenta(v.link);
+        var sucursalId = meta ? meta.sucursalId : inferirSucursalIdDesdeVenta(v);
+        if (!sucursalId) return Promise.resolve(null);
+        var unidades = meta ? Math.min(1, meta.unidades) : 1;
+        var f = null;
+        if (meta && (meta.inventarioDbId || meta.filaSheet)) {
+            f = buscarFilaInventarioPorSheetOId(meta.inventarioDbId || meta.filaSheet);
+        }
+        if (!f) f = buscarFilaInventarioPorVenta(v.nombre, v.talla, v.color);
+        var filaSheet = (meta && meta.filaSheet) || (f && f.filaSheet) || 0;
+        var inventarioDbId = (meta && meta.inventarioDbId) || (f && f.inventarioDbId) || 0;
+        if (!filaSheet && !inventarioDbId) return Promise.resolve(null);
+        var linea = ObebeSucursalesStore.agregarOIncrementar({
+            sucursalId: sucursalId,
+            filaSheet: filaSheet || inventarioDbId,
+            inventarioDbId: inventarioDbId,
+            ref: (f && f.ref) || parseRefMetaDesdeLink(v.link) || 0,
+            nombre: (f && f.nombre) || v.nombre || '',
+            talla: (f && f.talla) || v.talla || '',
+            color: (f && f.color) || v.color || '',
+            tipo: (f && f.tipo) || v.tipo || '',
+            marca: (f && f.marca) || '',
+            segmento: (f && f.segmento) || v.segmento || '',
+            precioUnitario: (f && precioVentaRetailFila(f)) || v.precio || 0,
+            imagenUrl: (f && urlImagenFilaInventario) ? urlImagenFilaInventario(f) : '',
+            cantidad: unidades
+        });
+        if (!linea) {
+            return Promise.resolve({ ok: false, error: 'No se pudo devolver la pieza a la sucursal.' });
+        }
+        return Promise.resolve({ ok: true, linea: linea, sucursalId: sucursalId });
     }
 
     function parseRefMetaDesdeLink(link) {
@@ -4041,13 +4133,14 @@
         });
     }
 
-    function ventasLineasDesdePedidoMayoreo(pedido) {
+    function ventasLineasDesdePedidoMayoreo(pedido, opts) {
         pedido = pedido || {};
+        opts = opts || {};
         var items = (pedido.items || []).filter(function (it) { return it.disponibilidad === 'si'; });
         if (!items.length) {
             return { ok: false, error: 'No hay artículos marcados como Sí hay.', lineas: [], ventasLocal: [] };
         }
-        var fechaRaw = fechaTextoHoyVentas();
+        var fechaRaw = String(opts.fechaRaw || '').trim() || fechaTextoHoyVentas();
         var metaBase = {
             fechaRaw: fechaRaw,
             cliente: String(pedido.clienteNombre || pedido.clienteKey || 'Mayoreo').trim(),
@@ -4077,26 +4170,29 @@
         return { ok: true, lineas: lineas, ventasLocal: ventasLocal };
     }
 
-    function registrarVentasDesdePedidoMayoreo(pedido) {
+    function registrarVentasDesdePedidoMayoreo(pedido, opts) {
         if (!pedido || pedido.estado !== 'revisado') {
             return Promise.resolve({ ok: false, error: 'El pedido debe tener respuesta enviada al cliente.' });
         }
         if (pedido.ventaRetailRegistradaEn) {
             return Promise.resolve({ ok: false, error: 'La venta de este pedido ya fue registrada.' });
         }
-        var pack = ventasLineasDesdePedidoMayoreo(pedido);
+        var pack = ventasLineasDesdePedidoMayoreo(pedido, opts);
         if (!pack.ok) return Promise.resolve(pack);
         var camposList = (pack.ventasLocal || []).map(function (v) {
             return ventaCamposDesdeObj(v);
         });
-        var chain = Promise.resolve({ n: 0 });
+        var chain = Promise.resolve({ n: 0, ids: [] });
         camposList.forEach(function (campos) {
             chain = chain.then(function (acc) {
                 return crearVentaLineaManual(campos, { ajustarStock: false }).then(function (res) {
                     if (!res || res.ok === false) {
                         throw new Error((res && res.error) || 'No se pudo registrar una línea de venta.');
                     }
-                    return { n: acc.n + 1 };
+                    var idV = res.venta ? parseInt(res.venta.filaSheet, 10) : 0;
+                    var ids = acc.ids.slice();
+                    if (idV) ids.push(idV);
+                    return { n: acc.n + 1, ids: ids };
                 });
             });
         });
@@ -4104,6 +4200,7 @@
             return sincronizarVentasParaEdicion().then(function () {
                 return {
                     ok: true,
+                    ventaIds: acc.ids,
                     lineas: acc.n,
                     soloLocal: escrituraLocalHabilitada()
                 };
@@ -4111,6 +4208,63 @@
         });
     }
 
+    /**
+     * Quita de Ventas las líneas que registró "Venta confirmada" de un pedido de mayoreo.
+     * Usa los ids guardados en el pedido; si es un pedido viejo, las busca por cliente, fecha y artículo.
+     * No toca el stock: el stock del pedido se devuelve aparte.
+     */
+    function eliminarVentasDePedidoMayoreo(pedido) {
+        pedido = pedido || {};
+        if (!pedido.ventaRetailRegistradaEn) return Promise.resolve({ ok: true, eliminadas: 0 });
+        function normTxt(s) { return String(s == null ? '' : s).trim().toLowerCase(); }
+        return sincronizarVentasParaEdicion().catch(function () { return null; }).then(function () {
+            var ventas = estado.ventas || [];
+            var ids = [];
+            var guardados = (pedido.ventaIds || []).map(function (x) { return parseInt(x, 10); })
+                .filter(function (x) { return !!x; });
+            if (guardados.length) {
+                guardados.forEach(function (id) {
+                    if (ventas.some(function (v) { return v.filaSheet === id; })) ids.push(id);
+                });
+            } else {
+                var fechaIso = parseFechaVenta(pedido.ventaFechaRaw || '') ||
+                    fechaLocalIso(new Date(Number(pedido.ventaRetailRegistradaEn)));
+                var cliente = normTxt(pedido.clienteNombre || pedido.clienteKey || 'Mayoreo');
+                var usados = {};
+                (pedido.items || []).filter(function (it) { return it.disponibilidad === 'si'; })
+                    .forEach(function (it) {
+                        var qty = it.cantidad || 1;
+                        var precio = it.precioCliente != null ? Number(it.precioCliente) : null;
+                        for (var i = 0; i < qty; i++) {
+                            var hit = ventas.find(function (v) {
+                                if (usados[v.filaSheet]) return false;
+                                if (normTxt(v.vendedor) !== 'mayoreo' && normTxt(v.cuenta) !== 'mayoreo') return false;
+                                if (normTxt(v.cliente) !== cliente) return false;
+                                if (v.fechaIso !== fechaIso) return false;
+                                if (normTxt(v.nombre) !== normTxt(it.nombre)) return false;
+                                if (normTxt(v.talla) !== normTxt(it.talla)) return false;
+                                if (normTxt(v.color) !== normTxt(it.color)) return false;
+                                if (precio != null && Math.abs((Number(v.precio) || 0) - precio) > 0.5) return false;
+                                return true;
+                            });
+                            if (hit) {
+                                usados[hit.filaSheet] = true;
+                                ids.push(hit.filaSheet);
+                            }
+                        }
+                    });
+            }
+            var chain = Promise.resolve(0);
+            ids.forEach(function (id) {
+                chain = chain.then(function (n) {
+                    return eliminarVentaLinea(id, { ajustarStock: false }).then(function (r) {
+                        return (r && r.ok === false) ? n : n + 1;
+                    });
+                });
+            });
+            return chain.then(function (n) { return { ok: true, eliminadas: n, esperadas: ids.length }; });
+        });
+    }
     function gastoObjetoDesdeCampos(campos, id) {
         campos = campos || {};
         var fechaRaw = String(campos.fechaRaw || '').trim() || fechaTextoHoyVentas();
@@ -4391,7 +4545,9 @@
         if (!v) return Promise.resolve({ ok: false, error: 'Venta no encontrada.' });
         var rest = estado.ventas.filter(function (x) { return x.filaSheet !== id; });
         var stockP = (opts.ajustarStock !== false && ventaDebeDevolverStock(v))
-            ? restaurarStockPorVentaLinea(v)
+            ? restaurarStockPorVentaLinea(v).then(function () {
+                return restaurarStockSucursalPorVenta(v);
+            })
             : Promise.resolve(null);
         return stockP.then(function () {
             return reescribirVentasSupabaseDesdeEstado(rest);
@@ -4455,21 +4611,28 @@
         var id = parseInt(ventaId, 10);
         if (!id) return Promise.resolve({ ok: false, error: 'Venta inválida.' });
         if (ventasDeleteEnCurso[id]) return ventasDeleteEnCurso[id];
-        if (escrituraLocalHabilitada()) {
-            reemplazarVentaEnEstado(id, null);
-            return Promise.resolve({ ok: true, soloLocal: true });
-        }
         var vPrevia = estado.ventas.find(function (x) { return x.filaSheet === id; });
         var devolver = opts.ajustarStock !== false && ventaDebeDevolverStock(vPrevia);
+        function trasBorrar(res) {
+            reemplazarVentaEnEstado(id, null);
+            if (!devolver || !vPrevia) return res || { ok: true };
+            return restaurarStockPorVentaLinea(vPrevia).then(function () {
+                return restaurarStockSucursalPorVenta(vPrevia);
+            }).then(function () {
+                return res || { ok: true };
+            });
+        }
+        if (escrituraLocalHabilitada()) {
+            var localP = Promise.resolve(trasBorrar({ ok: true, soloLocal: true }));
+            ventasDeleteEnCurso[id] = localP;
+            localP.then(function () { delete ventasDeleteEnCurso[id]; }, function () { delete ventasDeleteEnCurso[id]; });
+            return localP;
+        }
         var pedido = apiAdminScript('deleteVentaLine', {
             ventaId: id,
             ajustarStock: false
         }).then(function (res) {
-            reemplazarVentaEnEstado(id, null);
-            if (!devolver || !vPrevia) return res;
-            return restaurarStockPorVentaLinea(vPrevia).then(function () {
-                return res;
-            });
+            return trasBorrar(res);
         }).catch(function (err) {
             if (!esErrorAccionVentaAntigua(err)) throw err;
             return eliminarVentaLineaLegacyApi(id, opts);
@@ -4932,6 +5095,218 @@
         return siguiente();
     }
 
+    var KEY_APARTADO_PEDIDOS_SNAP = 'obebe_apartado_pedidos_snap_v1';
+    var KEY_APARTADO_PEDIDOS_SEED = 'obebe_apartado_pedidos_seed_20261211';
+    var liberandoApartadosMayoreo = false;
+    var liberarApartadosTimer = null;
+
+    function leerSnapApartadosPedidos() {
+        try {
+            var o = JSON.parse(localStorage.getItem(KEY_APARTADO_PEDIDOS_SNAP) || '{}');
+            return o && typeof o === 'object' ? o : {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    /**
+     * Sincroniza AA/AB del inventario con los pedidos de mayoreo:
+     *  - Aparta (AA = cliente, AB = piezas, tope = stock) lo que el cliente eligió, sea early o stock normal.
+     *  - Desaparta lo que ya no está en ningún pedido: eliminado (por NATY u OBEBE),
+     *    artículo cambiado/quitado, cancelado, vendido o ya descontado del stock.
+     * `opts.desdeNube`: tras leer pedidos de la nube; la primera vez limpia apartados de cliente huérfanos.
+     */
+    function liberarApartadosMayoreoHuerfanos(opts) {
+        opts = opts || {};
+        var omitido = Promise.resolve({ ok: true, omitido: true });
+        if (liberandoApartadosMayoreo) return omitido;
+        if (!usarSupabase() || !supabaseListo()) return omitido;
+        try {
+            var ses = global.ObebeAdminAuth && ObebeAdminAuth.leerSesion ? ObebeAdminAuth.leerSesion() : null;
+            if (ses && ses.user && ObebeAdminAuth.esMayoreoCliente(ses.user)) return omitido;
+        } catch (e0) { /* ignore */ }
+        var store = global.ObebeMayoreoPedidosStore;
+        if (!store || !store.mapaApartadosMayoreo) return omitido;
+        var filas = estado.filas || [];
+        if (!filas.length) return omitido;
+
+        var actual = store.mapaApartadosMayoreo();
+        var prev = leerSnapApartadosPedidos();
+        var seed = false;
+        try {
+            seed = !!opts.desdeNube && !localStorage.getItem(KEY_APARTADO_PEDIDOS_SEED);
+        } catch (e1) { /* ignore */ }
+
+        var idx = idxInventario();
+        var colRef = idx.imagen != null ? idx.imagen : 0;
+        var colAa = (global.ObebeInventarioColumnas && ObebeInventarioColumnas.COL_AA_APARTADO != null)
+            ? ObebeInventarioColumnas.COL_AA_APARTADO : 26;
+        var colAb = (global.ObebeInventarioColumnas && ObebeInventarioColumnas.COL_AB_APARTADO != null)
+            ? ObebeInventarioColumnas.COL_AB_APARTADO : 27;
+        var colStock = idx.stock != null ? idx.stock : 2;
+        var colTalla = idx.talla != null ? idx.talla : 3;
+        var colColor = idx.color != null ? idx.color : 4;
+        var updates = [];
+        var cambios = [];
+
+        function norm(v) { return String(v == null ? '' : v).trim().toUpperCase(); }
+        function stockDe(f) {
+            var n = parseInt(String(f.celdas[colStock] == null ? '' : f.celdas[colStock]).trim(), 10);
+            return isNaN(n) || n < 0 ? 0 : n;
+        }
+        function refDe(f) {
+            var r = parseInt(f && f.celdas ? f.celdas[colRef] : '', 10);
+            return isNaN(r) || r < 1 ? 0 : r;
+        }
+        function celdaUpdate(f, col, value) {
+            var dbId = parseInt(f.inventarioDbId, 10) || 0;
+            var rowRef = dbId || parseInt(f.filaSheet, 10) || 0;
+            if (!rowRef) return false;
+            updates.push({ row: rowRef, col: col + 1, value: value, inventarioDbId: dbId || undefined });
+            return true;
+        }
+
+        var porRef = {};
+        filas.forEach(function (f) {
+            var r = refDe(f);
+            if (!r) return;
+            (porRef[String(r)] = porRef[String(r)] || []).push(f);
+        });
+
+        /* 1) Marca como apartado (AA = cliente, AB = piezas) lo que está en pedidos de mayoreo. */
+        Object.keys(actual).forEach(function (k) {
+            var rows = porRef[k];
+            if (!rows || !rows.length) return;
+            var info = actual[k];
+            var objetivo = [];
+            if (rows.length === 1) {
+                objetivo.push({ f: rows[0], qty: info.cantidad });
+            } else {
+                (info.lineas || []).forEach(function (l) {
+                    var hit = null;
+                    var i;
+                    for (i = 0; i < rows.length; i++) {
+                        if (norm(rows[i].celdas[colTalla]) === norm(l.talla) &&
+                            norm(rows[i].celdas[colColor]) === norm(l.color)) { hit = rows[i]; break; }
+                    }
+                    if (!hit) {
+                        for (i = 0; i < rows.length; i++) {
+                            if (stockDe(rows[i]) > 0) { hit = rows[i]; break; }
+                        }
+                    }
+                    if (!hit) hit = rows[0];
+                    var prevObj = null;
+                    objetivo.forEach(function (o) { if (o.f === hit) prevObj = o; });
+                    if (prevObj) prevObj.qty += l.cantidad;
+                    else objetivo.push({ f: hit, qty: l.cantidad });
+                });
+            }
+            objetivo.forEach(function (o) {
+                var f = o.f;
+                var qty = Math.min(parseInt(o.qty, 10) || 0, stockDe(f));
+                if (qty < 1) return;
+                var aa = norm(f.celdas[colAa]);
+                if (aa === 'APARTADO') return; /* apartado manual: no se toca */
+                var abNum = parseInt(String(f.celdas[colAb] == null ? '' : f.celdas[colAb]).trim(), 10) || 0;
+                var etq = info.etiqueta;
+                if (aa === etq && abNum === qty) return;
+                if (aa !== etq && !celdaUpdate(f, colAa, etq)) return;
+                if (abNum !== qty) celdaUpdate(f, colAb, String(qty));
+                cambios.push({ f: f, aa: etq, ab: String(qty) });
+            });
+        });
+
+        /* 2) Desaparta lo que ya no está en ningún pedido. */
+        filas.forEach(function (f) {
+            var r = refDe(f);
+            if (!r) return;
+            var aa = String(f.celdas[colAa] == null ? '' : f.celdas[colAa]).trim();
+            if (!aa || aa.toUpperCase() === 'APARTADO') return;
+            var k = String(r);
+            if (actual[k]) return;
+            if (!prev[k] && !seed) return;
+            if (!celdaUpdate(f, colAa, '')) return;
+            celdaUpdate(f, colAb, '');
+            cambios.push({ f: f, aa: '', ab: '' });
+        });
+
+        function guardarSnap() {
+            var snap = {};
+            Object.keys(actual).forEach(function (k) { snap[k] = actual[k].cantidad || 1; });
+            try {
+                localStorage.setItem(KEY_APARTADO_PEDIDOS_SNAP, JSON.stringify(snap));
+                if (opts.desdeNube) localStorage.setItem(KEY_APARTADO_PEDIDOS_SEED, String(Date.now()));
+            } catch (e2) { /* ignore */ }
+        }
+
+        if (!updates.length) {
+            guardarSnap();
+            return Promise.resolve({ ok: true, liberados: 0 });
+        }
+        liberandoApartadosMayoreo = true;
+        return updateCellsEnChunks(updates, 40, { silent: true }).then(function () {
+            cambios.forEach(function (c) {
+                c.f.celdas[colAa] = c.aa;
+                c.f.celdas[colAb] = c.ab;
+            });
+            guardarCacheInventarioLocal();
+            guardarSnap();
+            try {
+                document.dispatchEvent(new CustomEvent('obebe-apartados-liberados', { detail: { n: cambios.length } }));
+            } catch (e3) { /* ignore */ }
+            return { ok: true, liberados: cambios.length };
+        }).catch(function (err) {
+            console.warn('[admin-data] liberar apartados mayoreo', err);
+            return { ok: false, error: (err && err.message) || String(err) };
+        }).then(function (r) {
+            liberandoApartadosMayoreo = false;
+            return r;
+        });
+    }
+
+    var liberarApartadosDesdeNube = false;
+
+    function programarLiberarApartadosMayoreo(opts) {
+        if (opts && opts.desdeNube) liberarApartadosDesdeNube = true;
+        if (liberarApartadosTimer) clearTimeout(liberarApartadosTimer);
+        liberarApartadosTimer = setTimeout(function () {
+            liberarApartadosTimer = null;
+            var desdeNube = liberarApartadosDesdeNube;
+            liberarApartadosDesdeNube = false;
+            try {
+                liberarApartadosMayoreoHuerfanos({ desdeNube: desdeNube });
+            } catch (eLib) {
+                liberandoApartadosMayoreo = false;
+                console.warn('[admin-data] liberar apartados', eLib);
+            }
+        }, 1500);
+    }
+
+    /** Ejecuta ya la sincronización de apartados (sin esperar el retardo) y espera a que termine. */
+    function liberarApartadosMayoreoAhora() {
+        if (liberarApartadosTimer) {
+            clearTimeout(liberarApartadosTimer);
+            liberarApartadosTimer = null;
+        }
+        var desdeNube = liberarApartadosDesdeNube;
+        liberarApartadosDesdeNube = false;
+        return new Promise(function (resolve) {
+            var intentos = 0;
+            (function probar() {
+                if (liberandoApartadosMayoreo && intentos++ < 60) {
+                    setTimeout(probar, 250);
+                    return;
+                }
+                try {
+                    resolve(liberarApartadosMayoreoHuerfanos({ desdeNube: desdeNube }));
+                } catch (e) {
+                    liberandoApartadosMayoreo = false;
+                    resolve({ ok: false });
+                }
+            })();
+        });
+    }
+
     /** Quita en Y precios que coinciden con retail−10 % (carga automática previa); conserva el resto. */
     function construirRevertOfertaSemanalMenosDiezAuto(filas) {
         var idx = idxInventario();
@@ -5364,6 +5739,11 @@
         var j;
         for (j = 0; j < cantidad; j++) {
             chain = chain.then(function (acc) {
+                var linkVenta = linkConPrecioOriginal('', metaBase.precio, metaBase.precioOriginal);
+                linkVenta = linkConMetaSucursal(linkVenta, line, 1);
+                if (metaBase.link) {
+                    linkVenta = (String(metaBase.link).trim() + (linkVenta ? ' ' + linkVenta : '')).trim();
+                }
                 return crearVentaLineaManual({
                     fechaRaw: metaBase.fechaRaw,
                     nombre: f.nombre,
@@ -5376,7 +5756,7 @@
                     vendedor: metaBase.vendedor,
                     cuenta: metaBase.cuenta,
                     redSocial: metaBase.redSocial,
-                    link: linkConPrecioOriginal('', metaBase.precio, metaBase.precioOriginal),
+                    link: linkVenta,
                     telefono: metaBase.telefono
                 }, { ajustarStock: false }).then(function (res) {
                     if (!res || res.ok === false) {
@@ -6210,6 +6590,9 @@
 
     global.ObebeAdminData = {
         cargarInventario: cargarInventario,
+        liberarApartadosMayoreoHuerfanos: liberarApartadosMayoreoHuerfanos,
+        programarLiberarApartadosMayoreo: programarLiberarApartadosMayoreo,
+        liberarApartadosMayoreoAhora: liberarApartadosMayoreoAhora,
         snapshotInventarioCacheLocal: snapshotInventarioCacheLocal,
         cargarVentas: cargarVentas,
         calcularPerfilesClientes: calcularPerfilesClientes,
@@ -6242,6 +6625,7 @@
         revertirStockItemsPedidoMayoreo: revertirStockItemsPedidoMayoreo,
         aplicarStockPendientePedidosMayoreo: aplicarStockPendientePedidosMayoreo,
         registrarVentasDesdePedidoMayoreo: registrarVentasDesdePedidoMayoreo,
+        eliminarVentasDePedidoMayoreo: eliminarVentasDePedidoMayoreo,
         asegurarInventarioPedidoMayoreoSiHay: asegurarInventarioPedidoMayoreoSiHay,
         ventasNecesitanSincronizarIds: ventasNecesitanSincronizarIds,
         sincronizarVentasParaEdicion: sincronizarVentasParaEdicion,
@@ -6309,6 +6693,7 @@
         actualizarVentaLinea: actualizarVentaLinea,
         eliminarVentaLinea: eliminarVentaLinea,
         ventaDebeDevolverStock: ventaDebeDevolverStock,
+        ventaDevuelveASucursal: ventaDevuelveASucursal,
         crearVentaLineaManual: crearVentaLineaManual,
         registrarAbonoApartado: registrarAbonoApartado,
         editarAbonoApartado: editarAbonoApartado,

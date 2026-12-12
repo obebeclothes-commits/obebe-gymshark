@@ -210,7 +210,15 @@
             out.revisadoEn = Math.max(Number(out.revisadoEn || 0), Number(other.revisadoEn || 0)) ||
                 out.revisadoEn || other.revisadoEn;
         }
-        out.items = fusionarItemsPedidoMayoreo(base.items, other.items);
+        /* Artículos quitados por el cliente al editar: no se reponen desde la otra copia. */
+        var lapidas = Object.assign({}, other.itemsEliminados || {}, base.itemsEliminados || {});
+        out.itemsEliminados = lapidas;
+        function sinEliminados(arr) {
+            return (arr || []).filter(function (it) {
+                return !(it && it.itemId && lapidas[it.itemId]);
+            });
+        }
+        out.items = fusionarItemsPedidoMayoreo(sinEliminados(base.items), sinEliminados(other.items));
         if (out.id === PEDIDO_NATY_LEGACY_ID &&
             global.ObebeMayoreoPedidosStore &&
             typeof ObebeMayoreoPedidosStore.colapsarItemsMismoArticulo === 'function') {
@@ -282,7 +290,7 @@
         Object.keys(localO || {}).forEach(function (k) {
             var loc = localO[k];
             var rem = out[k];
-            if (k === 'ventasEliminadas' || k === 'ventasEliminadasHuellas') return;
+            if (k === 'ventasEliminadas' || k === 'ventasEliminadasHuellas' || k === 'lineasEliminadas') return;
             if (!rem || typeof loc !== 'object' || typeof rem !== 'object') {
                 out[k] = loc;
                 return;
@@ -352,6 +360,17 @@
         (localVentas || []).forEach(poner);
         (cloudVentas || []).forEach(poner);
         return Object.keys(map).map(function (id) { return map[id]; });
+    }
+
+    /** true cuando la sesión es un cliente de mayoreo (NATY): no es dueño de la lista early. */
+    function esSesionMayoreoCliente() {
+        try {
+            var ses = global.ObebeAdminAuth && ObebeAdminAuth.leerSesion ? ObebeAdminAuth.leerSesion() : null;
+            return !!(ses && ses.user && ObebeAdminAuth.esMayoreoCliente &&
+                ObebeAdminAuth.esMayoreoCliente(ses.user));
+        } catch (e) {
+            return false;
+        }
     }
 
     function comprasEarlyDesdeStore() {
@@ -474,12 +493,18 @@
     function fusionarPacks(local, cloud) {
         if (!cloud) return local;
         if (!local) return cloud;
-        var pickEarly = elegirComprasEarly(
-            local.comprasEarly,
-            cloud.comprasEarly,
-            cloud.comprasEarlyEn,
-            local.comprasEarlyEn
-        );
+        /* NATY nunca manda su lista early: la fuente de verdad es la que publica OBEBE. */
+        var pickEarly = esSesionMayoreoCliente()
+            ? {
+                list: Array.isArray(cloud.comprasEarly) ? cloud.comprasEarly : [],
+                en: Number(cloud.comprasEarlyEn) || 0
+            }
+            : elegirComprasEarly(
+                local.comprasEarly,
+                cloud.comprasEarly,
+                cloud.comprasEarlyEn,
+                local.comprasEarlyEn
+            );
         var metaFus = fusionarObj(local.meta, cloud.meta);
         var ventasElim = fusionarVentasEliminadas(
             (local.meta && local.meta.ventasEliminadas) || null,
@@ -489,6 +514,11 @@
             (local.meta && local.meta.ventasEliminadasHuellas) || null,
             (cloud.meta && cloud.meta.ventasEliminadasHuellas) || null
         );
+        var lineasElim = fusionarVentasEliminadas(
+            (local.meta && local.meta.lineasEliminadas) || null,
+            (cloud.meta && cloud.meta.lineasEliminadas) || null
+        );
+        metaFus.lineasEliminadas = lineasElim;
         metaFus.ventasEliminadas = ventasElim;
         metaFus.ventasEliminadasHuellas = huellasElim;
         metaFus.pedidosEliminados = fusionarVentasEliminadas(
@@ -500,7 +530,11 @@
         return {
             id: PACK_ID,
             clienteKey: 'naty',
-            lineas: fusionarLineasMayoreo(local.lineas, cloud.lineas),
+            lineas: fusionarLineasMayoreo(local.lineas, cloud.lineas).filter(function (l) {
+                /* Solo se descarta si la marca de borrado es más nueva que la línea (stock nuevo del mismo artículo sí entra). */
+                return !(l && l.id && lineasElim[String(l.id)] &&
+                    Number(lineasElim[String(l.id)]) >= tsLineaMayoreo(l));
+            }),
             ventas: fusionarVentasMayoreo(local.ventas, cloud.ventas, ventasElim, huellasElim),
             pedidos: pedidosFus,
             meta: metaFus,
@@ -538,9 +572,13 @@
                 if (pack.comprasEarly && pack.comprasEarly.length) {
                     ObebeAdminModulosCloud.aplicarComprasEarlyEnLocal(pack.comprasEarly);
                     try { localStorage.removeItem('obebe_compras_early_clear_ts'); } catch (eClr) { /* */ }
-                } else if (Number(pack.comprasEarlyEn) > 0 &&
+                } else if ((Number(pack.comprasEarlyEn) > 0 || esSesionMayoreoCliente()) &&
                     ObebeAdminModulosCloud.limpiarComprasEarlyEnLocal) {
-                    ObebeAdminModulosCloud.limpiarComprasEarlyEnLocal(pack.comprasEarlyEn);
+                    ObebeAdminModulosCloud.limpiarComprasEarlyEnLocal(pack.comprasEarlyEn || Date.now());
+                }
+                /* NATY: borra copias viejas de early que ya no existen en la lista de OBEBE. */
+                if (esSesionMayoreoCliente() && ObebeAdminModulosCloud.purgarSombrasEarlyMayoreo) {
+                    ObebeAdminModulosCloud.purgarSombrasEarlyMayoreo(pack.comprasEarly || []);
                 }
             }
             var pedidosDespues = '';
@@ -555,6 +593,12 @@
         } finally {
             aplicandoRemoto -= 1;
         }
+        /* Pedidos al día con la nube: desaparta en inventario lo que ya no tenga pedido. */
+        try {
+            if (global.ObebeAdminData && ObebeAdminData.programarLiberarApartadosMayoreo) {
+                ObebeAdminData.programarLiberarApartadosMayoreo({ desdeNube: true });
+            }
+        } catch (eLib) { /* no bloquear sync */ }
     }
 
     function repararInventarioTrasPack() {
@@ -571,6 +615,11 @@
 
   function preservarEarlyEnPackSubida(merged, cloudSnap) {
         merged = Object.assign({}, merged || {});
+        if (esSesionMayoreoCliente() && cloudSnap) {
+            merged.comprasEarly = Array.isArray(cloudSnap.comprasEarly) ? cloudSnap.comprasEarly : [];
+            merged.comprasEarlyEn = Number(cloudSnap.comprasEarlyEn) || 0;
+            return merged;
+        }
         var earlyOb = comprasEarlyDesdeStore();
         var clearTs = tsEarlyClearLocal();
         var localEn = earlyOb.length
@@ -619,14 +668,18 @@
     function publicarComprasEarlyParaNaty(opts) {
         opts = opts || {};
         if (!canSync()) return Promise.resolve({ ok: false, offline: true });
+        /* Solo OBEBE decide qué early access ve NATY; el cliente nunca publica esa lista. */
+        if (esSesionMayoreoCliente()) return Promise.resolve({ ok: true, early: 0, omitido: true });
         var early = comprasEarlyDesdeStore();
-        if (!early.length && !opts.forzarVacio) {
-            return Promise.resolve({ ok: true, early: 0, omitido: true });
-        }
         var ts = Date.now();
-        if (!early.length) marcarEarlyClearLocal(ts);
         return enColaNubeMayoreo(function () {
             return leerPackNubeMayoreo().then(function (cloud) {
+                if (!early.length && !opts.forzarVacio) {
+                    /* Sin early aquí: solo vacía la lista de NATY si en la nube quedó algo viejo. */
+                    var enNube = cloud && Array.isArray(cloud.comprasEarly) ? cloud.comprasEarly.length : 0;
+                    if (!enNube) return { ok: true, early: 0, omitido: true };
+                }
+                if (!early.length) marcarEarlyClearLocal(ts);
                 var local = packDesdeLocal();
                 var merged = cloud ? fusionarPacks(local, cloud) : local;
                 merged.comprasEarly = early;
@@ -722,12 +775,27 @@
         if (pushTimer) clearTimeout(pushTimer);
         pushTimer = setTimeout(function () {
             pushTimer = null;
-            pushMayoreoNatyNow();
+            pushDiferidoProm = pushMayoreoNatyNow().then(function (r) {
+                pushDiferidoProm = null;
+                return r;
+            });
         }, 800);
+    }
+
+    var pushDiferidoProm = null;
+
+    /** Cancela el guardado diferido que aún no salió y espera al que ya esté en curso. */
+    function cancelarYEsperarPushPendiente() {
+        if (pushTimer) {
+            clearTimeout(pushTimer);
+            pushTimer = null;
+        }
+        return Promise.resolve(pushDiferidoProm).catch(function () { return null; });
     }
 
     global.ObebeAdminMayoreoCloud = {
         MODULE_KEY: MODULE_KEY,
+        cancelarYEsperarPushPendiente: cancelarYEsperarPushPendiente,
         canSync: canSync,
         syncMayoreoNaty: syncMayoreoNaty,
         pullMayoreoNatyDesdeNube: pullMayoreoNatyDesdeNube,

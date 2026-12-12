@@ -749,6 +749,29 @@
             graficoBarrasVentasPorMes(ventasLineas) + '</div></div>';
     }
 
+    /* Una sola vez: quita el artículo 246 del inventario de NATY (solicitado). */
+    function quitarRef246Naty(key, filasInvX) {
+        var KEY_246 = 'obebe_naty_borrar_ref246_20261212';
+        try {
+            if (localStorage.getItem(KEY_246)) return;
+            if (!(filasInvX || []).length || !window.ObebeMayoreoStore ||
+                !ObebeMayoreoStore.eliminarLineasMayoreo) return;
+            /* Solo líneas anteriores a esta solicitud: el stock nuevo del 246 (ventas confirmadas después) se respeta. */
+            var CORTE_246 = new Date(2026, 11, 12, 0, 50, 0).getTime();
+            var viejas = {};
+            ObebeMayoreoStore.getLineasForCliente(key).forEach(function (l) {
+                var tsL = Math.max(Number(l.importadoEn) || 0, Number(l.actualizadoEn) || 0);
+                if (!tsL || tsL < CORTE_246) viejas[String(l.id)] = true;
+            });
+            var cand = ObebeAdminMayoreoVentas.filasInventarioDesdeMayoreoCliente(key, filasInvX)
+                .filter(function (f) { return parseInt(f.ref, 10) === 246 && f.mayoreoLineaId && viejas[String(f.mayoreoLineaId)]; })
+                .map(function (f) { return f.mayoreoLineaId; });
+            if (!cand.length) return;
+            var r246 = ObebeMayoreoStore.eliminarLineasMayoreo(key, cand);
+            if (r246 && r246.ok) localStorage.setItem(KEY_246, String(Date.now()));
+        } catch (e246) { /* ignore */ }
+    }
+
     function renderInventarioMayoreoCliente() {
         var key = clienteMayoreoKey();
         if (window.ObebeMayoreoStore &&
@@ -766,6 +789,7 @@
             kpi('Lo vendido', ObebeAdminData.formatoMoney(gan.totalVendido || 0), pzas + ' pzas.') +
             kpi('Utilidad total', ObebeAdminData.formatoMoney(gan.utilidadTotal || 0), pzas + ' pzas.') +
             '</div>';
+        quitarRef246Naty(key, datosCache.filas || []);
         var filasInv = datosCache.filas || [];
         var filas = ObebeAdminMayoreoVentas.filasInventarioDesdeMayoreoCliente(key, filasInv);
         var enc = datosCache.encabezadosFila2 || [];
@@ -782,6 +806,7 @@
                 kpi('Utilidad total', ObebeAdminData.formatoMoney(gan.utilidadTotal || 0), pzas + ' pzas.') +
                 '</div>';
             filasInv = datosCache.filas || [];
+            quitarRef246Naty(key, filasInv);
             filas = ObebeAdminMayoreoVentas.filasInventarioDesdeMayoreoCliente(key, filasInv);
             enc = datosCache.encabezadosFila2 || [];
             elContent.innerHTML = kpis + '<div id="adminInvMount"></div>';
@@ -1299,6 +1324,7 @@
                 if (ObebeAdminAuth.esMayoreoCliente(userActual)) {
                     renderInventarioMayoreoCliente();
                 } else {
+                    quitarRef246Naty('naty', (datosCache && datosCache.filas) || []);
                     ObebeAdminMayoreo.mount(elContent, datosMayoreoParaVista());
                 }
                 break;

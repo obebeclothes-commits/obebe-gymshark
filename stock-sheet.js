@@ -544,7 +544,8 @@
             if (/^\d+$/.test(abApart)) qtyApart = parseInt(abApart, 10);
             else if (abApart === 'si' || abApart === 'sí' || abApart === 'true' || abApart === 'x' ||
                 abApart === 'apartado') qtyApart = 1;
-            else if (aaApart === 'apartado') qtyApart = stock;
+            /* AA con valor (APARTADO / cliente) y sin piezas en AB: oculta solo 1. */
+            else if (aaApart) qtyApart = 1;
             if (isNaN(qtyApart) || qtyApart < 0) qtyApart = 0;
             if (qtyApart > stock) qtyApart = stock;
             stock = Math.max(0, stock - qtyApart);

@@ -111,8 +111,31 @@
             .sort(function (a, b) { return a.localeCompare(b, 'es'); });
     }
 
-    function catalogoConStock(filas) {
-        return (filas || []).filter(function (r) { return (r.stock || 0) > 0; });
+    /**
+     * Piezas con stock que NO están ya apartadas en un pedido activo
+     * (`excluirPedidoId` = pedido que se está editando, para no descontar lo suyo).
+     */
+    function catalogoConStock(filas, excluirPedidoId) {
+        var apart = global.ObebeMayoreoPedidosStore && ObebeMayoreoPedidosStore.mapaApartadosMayoreo
+            ? ObebeMayoreoPedidosStore.mapaApartadosMayoreo(excluirPedidoId)
+            : {};
+        function nrm(v) { return String(v == null ? '' : v).trim().toUpperCase(); }
+        return (filas || []).filter(function (r) {
+            var stock = r.stock || 0;
+            if (stock <= 0) return false;
+            if (r.soloComprasEarly) return true;
+            var ref = parseInt(r.ref, 10);
+            var info = !isNaN(ref) && ref > 0 ? apart[String(ref)] : null;
+            if (!info) return true;
+            var tomadas = 0;
+            (info.lineas || []).forEach(function (l) {
+                var sinTC = !nrm(l.talla) && !nrm(l.color);
+                if (sinTC || (nrm(l.talla) === nrm(r.talla) && nrm(l.color) === nrm(r.color))) {
+                    tomadas += l.cantidad || 0;
+                }
+            });
+            return stock - tomadas > 0;
+        });
     }
 
     function filtrarModoMayoreo(list, modo) {
@@ -631,7 +654,7 @@
         }
 
         function baseOpcionesFiltro() {
-            var list = catalogoConStock(filasInv);
+            var list = catalogoConStock(filasInv, editingPedidoId);
             list = filtrarModoMayoreo(list, getModoActivo());
             list = filtrarGenero(list, getGeneroActivo());
             return list;
@@ -690,7 +713,7 @@
 
         function filtrarCatalogo(soloContar) {
             var q = norm((document.getElementById('adminPedBuscar') || {}).value || '');
-            var list = catalogoConStock(filasInv);
+            var list = catalogoConStock(filasInv, editingPedidoId);
             list = filtrarModoMayoreo(list, getModoActivo());
             list = filtrarGenero(list, getGeneroActivo());
 
@@ -971,7 +994,8 @@
                 comBlock = '<p class="admin-ped-com-read"><strong>Comentario:</strong> ' + esc(it.comentarioObebe) + '</p>';
             }
             var accionesItem = '';
-            if (obebe && p.estado === 'revisado' && it.disponibilidad === 'no') {
+            if (obebe && p.estado !== 'cancelado' && !p.ventaRetailRegistradaEn &&
+                it.disponibilidad === 'no') {
                 accionesItem = '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm admin-ped-quitar-item-obebe" data-pedido-id="' +
                     esc(p.id) + '" data-item-id="' + esc(it.itemId) + '">Quitar del pedido</button>';
             } else if (!obebe && p.estado === 'revisado' && !p.ventaRetailRegistradaEn && it.disponibilidad === 'no') {
@@ -1272,7 +1296,7 @@
         }
 
         function agregarAlCarrito(filaId) {
-            var fila = catalogoConStock(filasInv).find(function (r) {
+            var fila = catalogoConStock(filasInv, editingPedidoId).find(function (r) {
                 return ObebeAdminData.idFilaInventario(r) === filaId;
             });
             if (!fila) return;
@@ -1460,7 +1484,56 @@
                         variant: 'danger'
                     }).then(function (ok) {
                         if (!ok) return;
-                        var delP = Promise.resolve(ObebeMayoreoPedidosStore.eliminarPedido(delId, clienteKey));
+                        /* El overlay dura hasta que el pedido se borró, subió a la nube y la lista se repintó. */
+                        var delP = Promise.resolve(ObebeMayoreoPedidosStore.eliminarPedido(delId, clienteKey))
+                            .then(function (res) {
+                                if (!res || !res.ok) return res;
+                                /* Termina también los guardados que quedaban en segundo plano. */
+                                var pendientes = [];
+                                try {
+                                    if (global.ObebeAdminModulosCloud &&
+                                        ObebeAdminModulosCloud.cancelarYEsperarPushCompras) {
+                                        pendientes.push(ObebeAdminModulosCloud.cancelarYEsperarPushCompras());
+                                    }
+                                    if (global.ObebeAdminMayoreoCloud &&
+                                        ObebeAdminMayoreoCloud.cancelarYEsperarPushPendiente) {
+                                        pendientes.push(ObebeAdminMayoreoCloud.cancelarYEsperarPushPendiente());
+                                    }
+                                    if (global.ObebeAdminData && ObebeAdminData.liberarApartadosMayoreoAhora) {
+                                        pendientes.push(ObebeAdminData.liberarApartadosMayoreoAhora());
+                                    }
+                                    if (opts.onInventarioActualizado) {
+                                        pendientes.push(opts.onInventarioActualizado());
+                                    }
+                                } catch (ePend) { /* ignore */ }
+                                return Promise.all(pendientes.map(function (p) {
+                                    return Promise.resolve(p).catch(function () { return null; });
+                                })).then(function () {
+                                    /* NATY: deja su copia alineada con la nube dentro de la animación,
+                                       para que no haya otra sincronización después de cerrarla. */
+                                    if (modoObebe || !global.ObebeAdminMayoreoCloud ||
+                                        !ObebeAdminMayoreoCloud.pullMayoreoNatyDesdeNube) return null;
+                                    return Promise.resolve(ObebeAdminMayoreoCloud.pullMayoreoNatyDesdeNube())
+                                        .catch(function () { return null; });
+                                }).then(function () {
+                                    if (editingPedidoId === delId) cancelarEdicionPedido();
+                                    delete expandedPedidos[delId];
+                                    pintarHistorial();
+                                    return res;
+                                });
+                            })
+                            .then(function (res) {
+                                if (!res || !res.ok) return res;
+                                return new Promise(function (resolve) {
+                                    if (typeof requestAnimationFrame === 'function') {
+                                        requestAnimationFrame(function () {
+                                            requestAnimationFrame(function () { resolve(res); });
+                                        });
+                                    } else {
+                                        setTimeout(function () { resolve(res); }, 50);
+                                    }
+                                });
+                            });
                         var delBusy = global.ObebeAdminDialog && ObebeAdminDialog.mientras
                             ? ObebeAdminDialog.mientras(delP, 'Eliminando pedido…')
                             : delP;
@@ -1470,12 +1543,7 @@
                                     title: 'Error',
                                     message: (res && res.error) || 'No se pudo eliminar el pedido.'
                                 });
-                                return;
                             }
-                            if (editingPedidoId === delId) cancelarEdicionPedido();
-                            delete expandedPedidos[delId];
-                            pintarHistorial();
-                            if (opts.onInventarioActualizado) opts.onInventarioActualizado();
                         }).catch(function (err) {
                             ObebeAdminDialog.alert({
                                 title: 'Error',
@@ -1573,6 +1641,9 @@
                             }
                             return row;
                         });
+                        var fueEdicion = esEdicion;
+                        var pidAbierto = editingPedidoId;
+                        /* El overlay dura todo el envío: guardar, recargar stock y subir a la nube. */
                         var enviarP = Promise.resolve().then(function () {
                             if (editingPedidoId) {
                                 return ObebeMayoreoPedidosStore.actualizarPedidoCliente(editingPedidoId, clienteKey, items);
@@ -1582,49 +1653,51 @@
                                 clienteNombre: clienteNombre,
                                 items: items
                             });
+                        }).then(function (r) {
+                            if (!r || !r.ok) return r;
+                            var recargarInv = (r.stockObebeRestaurado && global.ObebeAdminData &&
+                                ObebeAdminData.cargarInventario)
+                                ? ObebeAdminData.cargarInventario(true).then(function (inv) {
+                                    filasInv = (inv && inv.filas) || filasInv;
+                                    if (opts.filasInv !== undefined) opts.filasInv = filasInv;
+                                })
+                                : Promise.resolve();
+                            return recargarInv.then(function () {
+                                if (pidAbierto) expandedPedidos[pidAbierto] = true;
+                                /* Reinicia el carrito y el formulario antes de cerrar la animación. */
+                                editingPedidoId = null;
+                                carrito = [];
+                                actualizarUiFormPedido();
+                                pintarCarrito();
+                                pintarHistorial();
+                                var subirNube = (global.ObebeAdminMayoreoCloud &&
+                                    ObebeAdminMayoreoCloud.pushMayoreoNatyNow)
+                                    ? ObebeAdminMayoreoCloud.pushMayoreoNatyNow()
+                                    : Promise.resolve({ ok: false });
+                                return Promise.resolve(subirNube)
+                                    .catch(function () { return { ok: false }; })
+                                    .then(function () { return r; });
+                            });
                         }).then(minimoCargaMs(1000));
                         var promEnvio = global.ObebeAdminDialog && ObebeAdminDialog.mientras
                             ? ObebeAdminDialog.mientras(enviarP, 'Enviando pedido…')
                             : enviarP;
                         promEnvio.then(function (r) {
-                            if (!r.ok) {
-                                if (err) err.textContent = r.error;
+                            if (!r || !r.ok) {
+                                if (err) err.textContent = (r && r.error) || 'No se pudo enviar.';
                                 return;
                             }
-                            var recargarInv = function () {
-                                if (!r.stockObebeRestaurado || !global.ObebeAdminData ||
-                                    !ObebeAdminData.cargarInventario) {
-                                    return Promise.resolve();
-                                }
-                                return ObebeAdminData.cargarInventario(true).then(function (inv) {
-                                    filasInv = (inv && inv.filas) || filasInv;
-                                    if (opts.filasInv !== undefined) opts.filasInv = filasInv;
-                                });
-                            };
-                            return recargarInv().then(function () {
-                            var fueEdicion = esEdicion;
-                            var pidAbierto = editingPedidoId;
-                            if (pidAbierto) expandedPedidos[pidAbierto] = true;
-                            editingPedidoId = null;
-                            carrito = [];
                             var msgOk = 'Obebe Clothes revisará cada artículo y te avisará qué hay en stock.';
                             if (fueEdicion && r.pendienteRevision) {
                                 msgOk = 'Pedido guardado. Obebe Clothes solo debe confirmar los artículos nuevos; el resto mantiene la respuesta anterior.';
                             } else if (fueEdicion) {
                                 msgOk = 'Pedido actualizado. Todos los artículos siguen con la misma respuesta de disponibilidad.';
                             }
-                            var subirNube = (global.ObebeAdminMayoreoCloud &&
-                                ObebeAdminMayoreoCloud.pushMayoreoNatyNow)
-                                ? ObebeAdminMayoreoCloud.pushMayoreoNatyNow()
-                                : Promise.resolve({ ok: false });
-                            return subirNube.finally(function () {
-                                ObebeAdminDialog.alert({
-                                    title: fueEdicion ? 'Pedido actualizado' : 'Pedido enviado',
-                                    message: msgOk,
-                                    confirmText: 'Perfecto'
-                                }).then(function () { pintarHistorial(); });
-                            });
-                            });
+                            return ObebeAdminDialog.alert({
+                                title: fueEdicion ? 'Pedido actualizado' : 'Pedido enviado',
+                                message: msgOk,
+                                confirmText: 'Perfecto'
+                            }).then(function () { pintarHistorial(); });
                         }).catch(function (e) {
                             if (err) err.textContent = (e && e.message) || 'No se pudo enviar.';
                         });
@@ -1742,16 +1815,15 @@
                 var ventaConf = ev.target.closest('.admin-ped-venta-confirmada');
                 if (ventaConf) {
                     var pidVenta = ventaConf.getAttribute('data-pedido-id');
-                    ObebeAdminDialog.confirm({
+                    ObebeAdminDialog.pedirFecha({
                         title: '¿Confirmar compra?',
-                        message: 'Se registrará la venta de hoy con los artículos marcados como Sí hay.',
+                        message: 'Se registrará la venta con los artículos marcados como Sí hay.',
+                        label: '¿En qué fecha fue la venta?',
                         confirmText: 'Confirmar compra',
-                        cancelText: 'Cancelar',
-                        variant: 'warn',
-                        cancelDanger: true
-                    }).then(function (ok) {
-                        if (!ok) return;
-                        ObebeMayoreoPedidosStore.confirmarVentaRetailPedido(pidVenta).then(function (rV) {
+                        cancelText: 'Cancelar'
+                    }).then(function (fechaVenta) {
+                        if (!fechaVenta) return;
+                        ObebeMayoreoPedidosStore.confirmarVentaRetailPedido(pidVenta, { fechaRaw: fechaVenta }).then(function (rV) {
                             if (!rV.ok) {
                                 ObebeAdminDialog.alert({ title: 'No se pudo', message: rV.error });
                                 return;
@@ -1765,7 +1837,7 @@
                                     title: 'Venta registrada',
                                     message: (rV.soloLocal
                                         ? 'Guardado en este navegador (' + n + ' línea(s)).'
-                                        : n + ' línea(s) en Ventas con fecha de hoy.') +
+                                        : n + ' línea(s) en Ventas con fecha ' + fechaVenta + '.') +
                                         ' El stock ya está en el inventario de Naty (sincronizado).',
                                     confirmText: 'Listo'
                                 }).then(function () { actualizarVistaPedidos(); });
@@ -1817,15 +1889,32 @@
                 var delPedOb = ev.target.closest('.admin-ped-eliminar');
                 if (delPedOb) {
                     var delIdOb = delPedOb.getAttribute('data-pedido-id');
+                    var pedDelOb = (ObebeMayoreoPedidosStore.listarTodos() || []).find(function (x) { return x.id === delIdOb; });
+                    var tieneVentaOb = !!(pedDelOb && pedDelOb.ventaRetailRegistradaEn);
                     ObebeAdminDialog.confirm({
                         title: 'Eliminar pedido',
-                        message: 'Se quitará este pedido del listado.',
+                        message: tieneVentaOb
+                            ? 'Se quitará este pedido, se borrarán sus líneas de Ventas y los artículos regresarán al stock.'
+                            : 'Se quitará este pedido del listado.',
                         confirmText: 'Eliminar',
                         cancelText: 'Cancelar',
                         variant: 'danger'
                     }).then(function (ok) {
                         if (!ok) return;
-                        var delPOb = Promise.resolve(ObebeMayoreoPedidosStore.eliminarPedido(delIdOb));
+                        var delPOb = Promise.resolve(ObebeMayoreoPedidosStore.eliminarPedido(delIdOb)).then(function (resDel) {
+                            if (!resDel || !resDel.ok) return resDel;
+                            var refrescos = [];
+                            if (tieneVentaOb && opts.onVentasActualizada) refrescos.push(opts.onVentasActualizada());
+                            if (global.ObebeAdminData && ObebeAdminData.cargarInventario) {
+                                refrescos.push(ObebeAdminData.cargarInventario(true).then(function (inv) {
+                                    filasInv = (inv && inv.filas) || filasInv;
+                                    if (opts.filasInv !== undefined) opts.filasInv = filasInv;
+                                }));
+                            }
+                            return Promise.all(refrescos.map(function (r) {
+                                return Promise.resolve(r).catch(function () { return null; });
+                            })).then(function () { return resDel; });
+                        });
                         var delBusyOb = global.ObebeAdminDialog && ObebeAdminDialog.mientras
                             ? ObebeAdminDialog.mientras(delPOb, 'Eliminando pedido…')
                             : delPOb;

@@ -135,6 +135,12 @@
         if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.notifyMayoreoNatySaved) {
             ObebeAdminMayoreoCloud.notifyMayoreoNatySaved();
         }
+        /* Desaparta en inventario lo que ya no esté en pedidos (eliminar / cambiar artículo). */
+        try {
+            if (global.ObebeAdminData && ObebeAdminData.programarLiberarApartadosMayoreo) {
+                ObebeAdminData.programarLiberarApartadosMayoreo();
+            }
+        } catch (eLib) { /* no bloquear pedidos */ }
     }
 
     function leerPedidosEliminados() {
@@ -472,8 +478,19 @@
      * Solo restaura early si la fila sigue en Compras y ya no está en otro pedido.
      * Llamar DESPUÉS de quitar el pedido de la lista.
      */
+    /** NATY (cliente): no es dueña del early access; solo OBEBE lo vuelve a publicar. */
+    function esClienteMayoreoSesion() {
+        try {
+            var ses = global.ObebeAdminAuth && ObebeAdminAuth.leerSesion ? ObebeAdminAuth.leerSesion() : null;
+            return !!(ses && ses.user && ObebeAdminAuth.esMayoreoCliente && ObebeAdminAuth.esMayoreoCliente(ses.user));
+        } catch (e) {
+            return false;
+        }
+    }
+
     function restaurarEarlyAccessPorItemsPedido(items) {
         items = items || [];
+        if (esClienteMayoreoSesion()) return { ok: true, refs: 0, omitidoCliente: true };
         if (!global.ObebeComprasStore || !ObebeComprasStore.getAll) {
             return { ok: true, refs: 0 };
         }
@@ -594,6 +611,26 @@
         payload = payload || {};
         var items = normalizarItems(payload.items);
         if (!items.length) return { ok: false, error: 'Agrega al menos un artículo.' };
+        /* Un artículo ya apartado en otro pedido no se puede pedir otra vez (salvo que sobre stock). */
+        var yaApartado = mapaApartadosMayoreo();
+        var invFilas = (global.ObebeAdminData && ObebeAdminData.getEstado && ObebeAdminData.getEstado().filas) || [];
+        var repetidos = [];
+        items.forEach(function (it) {
+            var r = parseInt(it.ref, 10);
+            if (isNaN(r) || r < 1) return;
+            var info = yaApartado[String(r)];
+            if (!info) return;
+            var stock = stockInventarioItem(it, invFilas);
+            if (stock > info.cantidad) return; /* queda stock libre */
+            repetidos.push(it.nombre ? (it.nombre + ' (ref ' + r + ')') : ('ref ' + r));
+        });
+        if (repetidos.length) {
+            return {
+                ok: false,
+                error: 'Ya está apartado en otro pedido: ' + repetidos.join(', ') +
+                    '. Edita ese pedido en lugar de crear uno nuevo.'
+            };
+        }
         var unidades = 0;
         var totalRetail = 0;
         var totalCliente = 0;
@@ -709,6 +746,34 @@
         });
     }
 
+    /** { ref: { cantidad, etiqueta } } de lo apartado por pedidos de mayoreo activos. */
+    function mapaApartadosMayoreo(excluirPedidoId) {
+        var out = {};
+        getPedidos().forEach(function (p) {
+            if (!p || p.estado === 'combinado' || p.estado === 'cancelado') return;
+            if (excluirPedidoId && p.id === excluirPedidoId) return;
+            if (p.ventaRetailRegistradaEn) return;
+            var etq = String(p.clienteNombre || p.clienteKey || 'Mayoreo').trim().toUpperCase();
+            (p.items || []).forEach(function (it) {
+                var r = parseInt(it.ref, 10);
+                if (isNaN(r) || r < 1) return;
+                if (it.disponibilidad === 'no') return;
+                /* Si ya se descontó del stock, no se aparta (evita descontar dos veces). */
+                if (it.stockObebeAplicado || (p.stockInventarioObebeAplicado && it.disponibilidad === 'si')) return;
+                var k = String(r);
+                var qty = Math.max(1, parseInt(it.cantidad, 10) || 1);
+                var e = out[k] || (out[k] = { cantidad: 0, etiquetas: [], etiqueta: '', lineas: [] });
+                e.cantidad += qty;
+                if (etq && e.etiquetas.indexOf(etq) < 0) e.etiquetas.push(etq);
+                e.lineas.push({ talla: it.talla || '', color: it.color || '', cantidad: qty });
+            });
+        });
+        Object.keys(out).forEach(function (k) {
+            out[k].etiqueta = out[k].etiquetas.join(', ') || 'MAYOREO';
+        });
+        return out;
+    }
+
     function etiquetaDesdeInfoApartado(info) {
         if (!info) return '';
         if (info.clientes && info.clientes.length) return info.clientes.join(', ');
@@ -730,6 +795,7 @@
         var col = colRefComprasPedidos();
         var dirty = false;
         var quitarEarly = [];
+        var esCliente = esClienteMayoreoSesion();
         filas.forEach(function (f) {
             if (f.enTienda) return;
             var celdas = asegurarCeldasCompras(f);
@@ -763,12 +829,14 @@
                     dirty = true;
                 }
             } else if (
+                !esCliente && (
                 f.earlyAccessSuspendidoPorPedido ||
                 f.mayoreoPublicarPendiente ||
                 (
                     !f.apartadoManual &&
                     String(celdas[COL_AB_APARTADO_COMPRAS] || '').trim() &&
                     !esEtiquetaApartadoManual(celdas[COL_AA_APARTADO_COMPRAS])
+                )
                 )
             ) {
                 f.mayoreoPublicarPendiente = false;
@@ -783,7 +851,7 @@
                 if (global.ObebeComprasEarlyStore) {
                     ObebeComprasEarlyStore.marcarRefs([r]);
                 }
-            } else if (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.tieneRef(r)) {
+            } else if (!esCliente && global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.tieneRef(r)) {
                 if (!f.earlyAccess || f.earlyAccessSuspendidoPorPedido || f.mayoreoPublicarPendiente) {
                     f.earlyAccess = true;
                     f.earlyAccessEn = f.earlyAccessEn || Date.now();
@@ -1091,7 +1159,8 @@
         });
     }
 
-    function confirmarVentaRetailPedido(pedidoId) {
+    function confirmarVentaRetailPedido(pedidoId, opts) {
+        opts = opts || {};
         var hit = findPedido(pedidoId);
         if (hit.idx < 0) return Promise.resolve({ ok: false, error: 'Pedido no encontrado.' });
         var p = hit.pedido;
@@ -1105,10 +1174,12 @@
             return Promise.resolve({ ok: false, error: 'Registro de ventas no disponible.' });
         }
         /** No publicar Compras en inventario Obebe al confirmar venta (apartados / AA siguen solo en Compras). */
-        var ventaP = ObebeAdminData.registrarVentasDesdePedidoMayoreo(findPedido(pedidoId).pedido || p).then(function (res) {
+        var ventaP = ObebeAdminData.registrarVentasDesdePedidoMayoreo(findPedido(pedidoId).pedido || p, { fechaRaw: opts.fechaRaw }).then(function (res) {
             if (res && res.ok === false && !res.lineas) return res;
             if (!res || !res.ok) return res || { ok: false, error: 'Error al registrar venta.' };
             p.ventaRetailRegistradaEn = Date.now();
+            if (opts.fechaRaw) p.ventaFechaRaw = String(opts.fechaRaw);
+            if (res.ventaIds && res.ventaIds.length) p.ventaIds = res.ventaIds;
             tocarPedido(p, 'obebe');
             hit.todos[hit.idx] = p;
             setPedidos(hit.todos);
@@ -1279,6 +1350,15 @@
             });
         }
         p.items = normalizarItems(items);
+        /* Lápidas: los artículos quitados no deben volver al fusionar con la copia de la nube. */
+        var idsFinales = {};
+        p.items.forEach(function (it) { if (it && it.itemId) idsFinales[it.itemId] = true; });
+        var lapidas = Object.assign({}, p.itemsEliminados || {});
+        var tLapida = Date.now();
+        (prevItems || []).forEach(function (it) {
+            if (it && it.itemId && !idsFinales[it.itemId]) lapidas[it.itemId] = tLapida;
+        });
+        p.itemsEliminados = lapidas;
         recalcTotalesPedido(p);
         if (todosItemsMarcados(p)) {
             p.estado = 'revisado';
@@ -2043,6 +2123,9 @@
         if (!p.items.length) {
             return { ok: false, error: 'El pedido debe tener al menos un artículo. Elimina el pedido completo si aplica.' };
         }
+        /* Lápida: evita que la copia de la nube vuelva a traer el artículo quitado. */
+        p.itemsEliminados = Object.assign({}, p.itemsEliminados || {});
+        p.itemsEliminados[itemId] = Date.now();
         recalcularPreciosPedido(p, filasInv);
         if (p.estado === 'revisado' && !todosItemsMarcados(p)) {
             p.estado = 'en_revision';
@@ -2286,6 +2369,30 @@
         var p = hit.pedido;
         var itemsPedido = (p.items || []).slice();
         var chain = Promise.resolve();
+        /* Venta confirmada: quita de Ventas las líneas que se registraron para este pedido. */
+        if (p.ventaRetailRegistradaEn && global.ObebeAdminData &&
+            global.ObebeAdminData.eliminarVentasDePedidoMayoreo) {
+            chain = chain.then(function () {
+                return Promise.resolve(ObebeAdminData.eliminarVentasDePedidoMayoreo(p))
+                    .catch(function (err) {
+                        console.warn('[mayoreo-pedidos] quitar ventas al eliminar', err);
+                        return { ok: false };
+                    });
+            });
+        }
+        /* Stock Obebe marcado solo por artículo (sin la marca global del pedido). */
+        if (!p.stockInventarioObebeAplicado && global.ObebeAdminData &&
+            global.ObebeAdminData.revertirStockItemsPedidoMayoreo) {
+            var conStock = (p.items || []).filter(function (it) {
+                return it && it.disponibilidad === 'si' && it.stockObebeAplicado;
+            });
+            if (conStock.length) {
+                chain = chain.then(function () {
+                    return Promise.resolve(ObebeAdminData.revertirStockItemsPedidoMayoreo(conStock, { silent: true }))
+                        .catch(function () { return { ok: false }; });
+                });
+            }
+        }
         if (p.stockInventarioObebeAplicado && global.ObebeAdminData &&
             global.ObebeAdminData.revertirStockPedidoMayoreo) {
             chain = chain.then(function () {
@@ -2321,6 +2428,11 @@
             } catch (errEarly) {
                 console.warn('[mayoreo-pedidos] restaurar early al eliminar', errEarly);
             }
+            try {
+                if (global.ObebeMayoreoStore && ObebeMayoreoStore.reconciliarLineasConPedidos) {
+                    ObebeMayoreoStore.reconciliarLineasConPedidos();
+                }
+            } catch (eRecL) { /* ignore */ }
             borrarEmpaquePedidoObebe(pedidoId);
             var pushCompras = (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.pushComprasAhora)
                 ? ObebeAdminModulosCloud.pushComprasAhora().catch(function () { return { ok: false }; })
@@ -2387,6 +2499,7 @@
         unificarPedidosNaty2910EnCanon: unificarPedidosNaty2910EnCanon,
         refApartadaEnMayoreo: refApartadaEnMayoreo,
         etiquetaClienteApartadoRef: etiquetaClienteApartadoRef,
+        mapaApartadosMayoreo: mapaApartadosMayoreo,
         refsApartadasMayoreo: refsApartadasMayoreo,
         sincronizarFilasComprasConPedidos: sincronizarFilasComprasConPedidos,
         PEDIDO_NATY_LEGACY_ID: PEDIDO_NATY_LEGACY_ID

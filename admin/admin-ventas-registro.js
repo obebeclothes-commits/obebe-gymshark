@@ -518,9 +518,14 @@
                 ? true
                 : (ObebeAdminData.ventaDebeDevolverStock
                     ? ObebeAdminData.ventaDebeDevolverStock(v2)
-                    : /\[\[stock:\d+:-?\d+\]\]/.test(String(v2.link || '')));
+                    : /\[\[stock:\d+:-?\d+\]\]/.test(String(v2.link || '')) ||
+                        /\[\[suc:[^\]]+\]\]/.test(String(v2.link || '')));
             var msg = 'Se eliminará la línea: ' + nombreLinea + '.';
-            if (devolverStock) msg += ' Se devolverá la unidad al inventario.';
+            if (devolverStock) {
+                msg += (ObebeAdminData.ventaDevuelveASucursal && ObebeAdminData.ventaDevuelveASucursal(v2))
+                    ? ' Se devolverá la unidad a la sucursal.'
+                    : ' Se devolverá la unidad al inventario.';
+            }
             ObebeAdminDialog.confirm({
                 title: '¿Borrar venta?',
                 message: msg,

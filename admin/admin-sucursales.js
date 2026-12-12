@@ -48,12 +48,32 @@
         }).join('');
     }
 
+    var mapaFilasPorClave = null;
+
+    function invalidarMapaFilasSucursal() {
+        mapaFilasPorClave = null;
+    }
+
+    function mapaFilasSucursal() {
+        if (mapaFilasPorClave) return mapaFilasPorClave;
+        var map = Object.create(null);
+        getFilas().forEach(function (f) {
+            if (!f) return;
+            var sheet = parseInt(f.filaSheet, 10) || 0;
+            var db = parseInt(f.inventarioDbId, 10) || 0;
+            if (sheet) map['s:' + sheet] = f;
+            if (db) map['d:' + db] = f;
+        });
+        mapaFilasPorClave = map;
+        return map;
+    }
+
     function imagenLineaSucursal(l) {
         if (l && l.imagenUrl) return l.imagenUrl;
-        var filas = getFilas();
-        var f = filas.find(function (x) {
-            return x.filaSheet === l.filaSheet || x.inventarioDbId === l.filaSheet;
-        });
+        var map = mapaFilasSucursal();
+        var sheet = parseInt(l && l.filaSheet, 10) || 0;
+        var db = parseInt(l && l.inventarioDbId, 10) || 0;
+        var f = (db && map['d:' + db]) || (sheet && map['s:' + sheet]) || null;
         return (f && ObebeAdminData.urlImagenFilaInventario)
             ? ObebeAdminData.urlImagenFilaInventario(f)
             : '';
@@ -97,6 +117,7 @@
 
     function pintar(root) {
         if (!root) return;
+        invalidarMapaFilasSucursal();
         var tabsEl = root.querySelector('#adminSucursalesTabs');
         var listEl = root.querySelector('#adminSucursalesLista');
         if (tabsEl) tabsEl.innerHTML = htmlTabs();
@@ -127,10 +148,19 @@
             : '';
     }
 
+    function normalizarQueryPick(query) {
+        return String(query || '').replace(/^#/, '').trim();
+    }
+
     function filaCoincideBusqueda(f, query) {
-        if (!query) return true;
-        var q = query.trim().toLowerCase();
-        if (!q) return true;
+        var qRaw = normalizarQueryPick(query);
+        if (!qRaw) return true;
+        // Ref exacta: "4" → solo ref 4 (no 14, 40, ni tallas con 4).
+        if (/^\d+$/.test(qRaw)) {
+            var refN = parseInt(f && f.ref, 10);
+            return !isNaN(refN) && refN === parseInt(qRaw, 10);
+        }
+        var q = qRaw.toLowerCase();
         var blob = [
             f.nombre, f.talla, f.color, f.tipo, f.marca, String(f.ref || '')
         ].join(' ').toLowerCase();
@@ -143,11 +173,26 @@
 
     function htmlListaPickSucursal(filas, query, seleccionados) {
         seleccionados = seleccionados || {};
+        var qRaw = normalizarQueryPick(query);
         var list = filas.filter(function (f) { return filaCoincideBusqueda(f, query); });
         if (!list.length) {
-            return '<p class="admin-muted-text admin-suc-pick-empty">Sin artículos con ese criterio.</p>';
+            return '<p class="admin-muted-text admin-suc-pick-empty">' +
+                (qRaw ? 'Sin artículos con ese criterio.' : 'Escribe la ref o el nombre para buscar.') +
+                '</p>';
         }
-        return list.slice(0, 250).map(function (f) {
+        if (/^\d+$/.test(qRaw)) {
+            list.sort(function (a, b) {
+                return String(a.talla || '').localeCompare(String(b.talla || ''), 'es') ||
+                    String(a.color || '').localeCompare(String(b.color || ''), 'es');
+            });
+        } else if (qRaw) {
+            list.sort(function (a, b) {
+                return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es');
+            });
+        }
+        // Sin búsqueda no pintamos cientos de thumbs; con ref exacta caben todas las variantes.
+        var lim = !qRaw ? 60 : (/^\d+$/.test(qRaw) ? 400 : 150);
+        return list.slice(0, lim).map(function (f) {
             var k = String(f.filaSheet);
             var sel = seleccionados[k] ? ' admin-suc-pick-item--active' : '';
             var img = imagenFila(f);
@@ -221,9 +266,6 @@
             return (f && f.stock) || 0;
         }
         var filas = getFilas().filter(function (f) { return stockReal(f) > 0 && f.filaSheet; });
-        filas.sort(function (a, b) {
-            return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es');
-        });
         var root = ensureModalRoot();
         var seleccionados = Object.create(null);
 
@@ -281,7 +323,7 @@
             '<div class="admin-suc-modal-col admin-suc-modal-col--browse">' +
             '<div class="admin-field admin-suc-modal-search">' +
             '<label for="adminSucModalBuscar">Buscar</label>' +
-            '<input type="search" id="adminSucModalBuscar" placeholder="Nombre, talla, color…" autocomplete="off"></div>' +
+            '<input type="search" id="adminSucModalBuscar" placeholder="Ref (#4) o nombre…" autocomplete="off"></div>' +
             '<div id="adminSucModalPickList" class="admin-suc-pick-scroll">' +
             htmlListaPickSucursal(filas, '', seleccionados) + '</div></div>' +
             '<div class="admin-suc-modal-col admin-suc-modal-col--sel">' +
@@ -298,7 +340,13 @@
             el.addEventListener('click', function () { cerrarModal(root); });
         });
         var buscarEl = document.getElementById('adminSucModalBuscar');
-        if (buscarEl) buscarEl.addEventListener('input', pintarPickList);
+        var buscarTimer = 0;
+        if (buscarEl) {
+            buscarEl.addEventListener('input', function () {
+                if (buscarTimer) clearTimeout(buscarTimer);
+                buscarTimer = setTimeout(pintarPickList, 120);
+            });
+        }
 
         root.addEventListener('click', function (ev) {
             var pick = ev.target.closest('.admin-suc-pick-item');
@@ -427,14 +475,45 @@
         var cuentaDef = def ? def.cuenta : '';
         var clientes = clientesSucursal();
         var tipo = 'existente';
+        var clienteSeleccionadoId = '';
         var root = ensureModalRoot();
-        var optsCli = '<option value="">— Selecciona —</option>' + clientes.map(function (c) {
+        var optsCli = '<option value="">— Selecciona cliente —</option>' + clientes.map(function (c) {
             return '<option value="' + esc(c.id || c.nombre) + '">' + esc(c.nombre) + '</option>';
         }).join('');
 
+        function clienteExistenteHit() {
+            if (!clienteSeleccionadoId) return null;
+            return clientes.find(function (c) {
+                return (c.id || c.nombre) === clienteSeleccionadoId;
+            }) || null;
+        }
+
+        function actualizarPanelCliente() {
+            var nuevo = document.getElementById('adminSucPanelNuevo');
+            var exist = document.getElementById('adminSucPanelEx');
+            if (nuevo) nuevo.classList.toggle('admin-hidden', tipo !== 'nuevo');
+            if (exist) exist.classList.toggle('admin-hidden', tipo !== 'existente');
+            var resumen = document.getElementById('adminSucClienteResumen');
+            if (resumen) resumen.classList.toggle('admin-hidden', tipo !== 'existente');
+            root.querySelectorAll('.admin-suc-tipo').forEach(function (b) {
+                b.classList.toggle('active', b.getAttribute('data-tipo') === tipo);
+            });
+        }
+
+        function pintarResumenCliente() {
+            var box = document.getElementById('adminSucClienteResumen');
+            if (!box) return;
+            var c = clienteExistenteHit();
+            if (!c) {
+                box.innerHTML = '';
+                return;
+            }
+            box.innerHTML = '<p class="admin-muted-text"><strong>Contacto:</strong> ' +
+                esc(c.telefono || '—') + ' · ' + esc(c.redPrincipal || c.redSocial || '—') +
+                (c.link ? ' · ' + esc(c.link) : '') + '</p>';
+        }
+
         function htmlForm() {
-            var panelEx = tipo === 'existente' ? '' : ' admin-hidden';
-            var panelNu = tipo === 'nuevo' ? '' : ' admin-hidden';
             return '<div class="admin-suc-modal-backdrop" data-suc-dismiss="1"></div>' +
                 '<div class="admin-suc-modal admin-suc-modal--venta" role="dialog">' +
                 '<div class="admin-suc-modal-inner admin-suc-venta-inner">' +
@@ -444,20 +523,28 @@
                 '<p class="admin-muted-text">' + ObebeAdminData.htmlRef(line.ref) +
                 '<strong>' + esc(line.nombre) + '</strong> · ' + esc(line.talla) +
                 ' · ' + esc(line.color) + ' · en sucursal: ' + (line.cantidad || 0) + '</p>' +
-                '<p class="admin-ped-filtros-sub">Tipo de cliente</p>' +
-                '<div class="admin-ped-genero-btns admin-suc-tipo-btns">' +
-                '<button type="button" class="admin-ped-genero-btn admin-suc-tipo' + (tipo === 'existente' ? ' active' : '') + '" data-tipo="existente">Cliente existente</button>' +
-                '<button type="button" class="admin-ped-genero-btn admin-suc-tipo' + (tipo === 'nuevo' ? ' active' : '') + '" data-tipo="nuevo">Cliente nuevo</button>' +
+                '<div class="admin-venta-retail-cliente admin-suc-venta-cliente">' +
+                '<div class="admin-ap-cliente-fila">' +
+                '<div class="admin-ped-genero-btns">' +
+                '<button type="button" class="admin-ped-genero-btn admin-suc-tipo" data-tipo="existente">Cliente existente</button>' +
+                '<button type="button" class="admin-ped-genero-btn admin-suc-tipo" data-tipo="nuevo">Cliente nuevo</button></div>' +
+                '<div id="adminSucPanelEx" class="admin-ap-cliente-pick">' +
+                '<select id="adminSucVentaClienteSel" class="admin-venta-pago-select" aria-label="Cliente">' +
+                optsCli + '</select></div></div>' +
+                '<div id="adminSucClienteResumen"></div>' +
+                '<div id="adminSucPanelNuevo" class="admin-venta-retail-panel admin-hidden">' +
+                '<div class="admin-ap-nuevo-fila">' +
+                '<div class="admin-field"><label for="adminSucVentaNombre">Nombre</label>' +
+                '<input id="adminSucVentaNombre" type="text" placeholder="Nombre completo"></div>' +
+                '<div class="admin-field"><label for="adminSucVentaTel">Teléfono <span class="admin-label-opt">(opc.)</span></label>' +
+                '<input id="adminSucVentaTel" type="text"></div>' +
+                '<div class="admin-field admin-field-select-otro"><label>Red <span class="admin-label-opt">(opc.)</span></label>' +
+                (global.ObebeAdminCamposUi ? global.ObebeAdminCamposUi.htmlRedSocialField(
+                    'adminSucVentaRedSelect', 'adminSucVentaRedOtro', ''
+                ) : '<input id="adminSucVentaRed" type="text" placeholder="Instagram…">') +
                 '</div>' +
-                '<div id="adminSucPanelEx" class="' + panelEx.trim() + '">' +
-                '<div class="admin-field"><label>Cliente</label>' +
-                '<select id="adminSucVentaClienteSel" class="admin-venta-pago-select">' + optsCli + '</select></div></div>' +
-                '<div id="adminSucPanelNuevo" class="' + panelNu.trim() + '">' +
-                '<div class="admin-field"><label>Nombre</label><input type="text" id="adminSucVentaNombre" placeholder="Nombre completo"></div>' +
-                '<div class="admin-field-row">' +
-                '<div class="admin-field"><label>Teléfono</label><input type="text" id="adminSucVentaTel"></div>' +
-                '<div class="admin-field"><label>Red social</label><input type="text" id="adminSucVentaRed" placeholder="Instagram…"></div></div>' +
-                '<div class="admin-field"><label>Link</label><input type="text" id="adminSucVentaLink" placeholder="https://…"></div></div>' +
+                '<div class="admin-field admin-field-grow"><label for="adminSucVentaLink">Link <span class="admin-label-opt">(opc.)</span></label>' +
+                '<input id="adminSucVentaLink" type="text"></div></div></div></div>' +
                 '<div class="admin-field-row">' +
                 '<div class="admin-field"><label>Quien tiene el dinero</label>' +
                 '<select id="adminSucVentaCuenta" class="admin-venta-pago-select">' +
@@ -485,32 +572,40 @@
             root.querySelectorAll('.admin-suc-tipo').forEach(function (btn) {
                 btn.addEventListener('click', function () {
                     tipo = btn.getAttribute('data-tipo') || 'existente';
-                    var ex = document.getElementById('adminSucPanelEx');
-                    var nu = document.getElementById('adminSucPanelNuevo');
-                    if (ex) ex.classList.toggle('admin-hidden', tipo !== 'existente');
-                    if (nu) nu.classList.toggle('admin-hidden', tipo !== 'nuevo');
-                    root.querySelectorAll('.admin-suc-tipo').forEach(function (b) {
-                        b.classList.toggle('active', b === btn);
-                    });
+                    actualizarPanelCliente();
+                    pintarResumenCliente();
                 });
             });
+            var selCli = document.getElementById('adminSucVentaClienteSel');
+            if (selCli) {
+                selCli.addEventListener('change', function () {
+                    clienteSeleccionadoId = selCli.value || '';
+                    pintarResumenCliente();
+                });
+            }
+            if (global.ObebeAdminCamposUi) global.ObebeAdminCamposUi.bindSelectOtros(root);
             document.getElementById('adminSucVentaGuardar').addEventListener('click', guardarVenta);
+            actualizarPanelCliente();
         }
 
         function leerCliente() {
             if (tipo === 'nuevo') {
+                var Ui = global.ObebeAdminCamposUi;
                 return {
                     cliente: ((document.getElementById('adminSucVentaNombre') || {}).value || '').trim(),
+                    clienteId: '',
                     telefono: ((document.getElementById('adminSucVentaTel') || {}).value || '').trim(),
-                    redSocial: ((document.getElementById('adminSucVentaRed') || {}).value || '').trim(),
+                    redSocial: Ui ? Ui.leerRedSocial(
+                        document.getElementById('adminSucVentaRedSelect'),
+                        document.getElementById('adminSucVentaRedOtro')
+                    ) : (((document.getElementById('adminSucVentaRed') || {}).value || '').trim()),
                     link: ((document.getElementById('adminSucVentaLink') || {}).value || '').trim()
                 };
             }
-            var sel = document.getElementById('adminSucVentaClienteSel');
-            var id = sel ? sel.value : '';
-            var c = clientes.find(function (x) { return (x.id || x.nombre) === id; });
+            var c = clienteExistenteHit();
             return {
                 cliente: c ? c.nombre : '',
+                clienteId: c ? (c.id || c.nombre) : '',
                 telefono: c ? (c.telefono || '') : '',
                 redSocial: c ? (c.redPrincipal || c.redSocial || '') : '',
                 link: c ? (c.link || '') : ''
@@ -606,23 +701,33 @@
 
         pintar(root);
 
-        var syncFn = global.ObebeAdminModulosCloud &&
-            (ObebeAdminModulosCloud.syncSucursalesSoloLectura || ObebeAdminModulosCloud.syncSucursales);
-        var syncP = syncFn ? syncFn() : Promise.resolve();
-        syncP.finally(function () {
+        // Fondo: no bloquear la UI con sync/descuentos al abrir el módulo.
+        setTimeout(function () {
             if (!sigueAqui()) return;
-            if (global.ObebeSucursalesStore && ObebeSucursalesStore.sincronizarConInventario) {
-                ObebeSucursalesStore.sincronizarConInventario(getFilas());
-            }
-            if (sigueAqui()) pintar(root);
-            descontarSucursalesDelInventario().then(function (hubo) {
-                if (!sigueAqui() || !hubo) return;
-                var aviso = opts.onInventarioChanged ? opts.onInventarioChanged() : null;
-                Promise.resolve(aviso).finally(function () {
-                    if (sigueAqui()) pintar(root);
+            var syncFn = global.ObebeAdminModulosCloud &&
+                ObebeAdminModulosCloud.syncSucursalesSoloLectura;
+            var syncP = syncFn ? syncFn() : Promise.resolve(false);
+            syncP.finally(function () {
+                if (!sigueAqui()) return;
+                if (global.ObebeSucursalesStore && ObebeSucursalesStore.sincronizarConInventario) {
+                    ObebeSucursalesStore.sincronizarConInventario(getFilas());
+                }
+                if (sigueAqui()) pintar(root);
+                var pendientes = global.ObebeSucursalesStore
+                    ? ObebeSucursalesStore.getAll().some(function (l) {
+                        return !l.stockDescontado && (l.cantidad || 0) > 0;
+                    })
+                    : false;
+                if (!pendientes) return;
+                descontarSucursalesDelInventario().then(function (hubo) {
+                    if (!sigueAqui() || !hubo) return;
+                    var aviso = opts.onInventarioChanged ? opts.onInventarioChanged() : null;
+                    Promise.resolve(aviso).finally(function () {
+                        if (sigueAqui()) pintar(root);
+                    });
                 });
             });
-        });
+        }, 0);
 
         function filaDeLinea(line) {
             if (!line) return null;

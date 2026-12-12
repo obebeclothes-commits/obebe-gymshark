@@ -207,6 +207,106 @@
         });
     }
 
+    function hoyIsoLocal() {
+        var d = new Date();
+        var m = String(d.getMonth() + 1);
+        var dd = String(d.getDate());
+        return d.getFullYear() + '-' + (m.length < 2 ? '0' + m : m) + '-' + (dd.length < 2 ? '0' + dd : dd);
+    }
+
+    function hoyDmyLocal() {
+        var iso = hoyIsoLocal().split('-');
+        return iso[2] + '/' + iso[1] + '/' + iso[0];
+    }
+
+    /** Valida dd/mm/aaaa (fecha real). Devuelve el texto normalizado o ''. */
+    function normalizarDmy(txt) {
+        var m = String(txt || '').trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+        if (!m) return '';
+        var d = parseInt(m[1], 10);
+        var mes = parseInt(m[2], 10);
+        var a = parseInt(m[3], 10);
+        var dt = new Date(a, mes - 1, d);
+        if (dt.getFullYear() !== a || dt.getMonth() !== mes - 1 || dt.getDate() !== d) return '';
+        return (d < 10 ? '0' + d : String(d)) + '/' + (mes < 10 ? '0' + mes : String(mes)) + '/' + a;
+    }
+
+    /** Pide una fecha. Resuelve 'dd/mm/aaaa' o null si cancelan. */
+    function pedirFecha(opts) {
+        opts = opts || {};
+        var root = ensureRoot();
+        var msgEl = document.getElementById('adminDialogMessage');
+        var titleEl = document.getElementById('adminDialogTitle');
+        var btnCancel = document.getElementById('adminDialogCancel');
+        var btnConfirm = document.getElementById('adminDialogConfirm');
+        var iconEl = document.getElementById('adminDialogIcon');
+
+        dialogMode = 'confirm';
+        iconEl.className = 'admin-dialog-icon admin-dialog-icon--ok';
+        iconEl.textContent = '📅';
+        titleEl.textContent = opts.title || 'Fecha';
+        msgEl.innerHTML = '<span class="admin-dialog-message-plain" id="adminDialogFechaMsg"></span>' +
+            '<div class="admin-field admin-dialog-pw-field">' +
+            '<label for="adminDialogFechaInput" id="adminDialogFechaLabel"></label>' +
+            '<input type="date" id="adminDialogFechaInput" class="admin-dialog-pw-input" ' +
+            'autocomplete="off" required>' +
+            '</div><p id="adminDialogFechaError" class="admin-login-error" role="alert"></p>';
+        document.getElementById('adminDialogFechaMsg').textContent = opts.message || '';
+        document.getElementById('adminDialogFechaLabel').textContent = opts.label || 'Fecha';
+        var input = document.getElementById('adminDialogFechaInput');
+        /* Calendario nativo: se abre al tocar el campo. Internamente es ISO; se devuelve dd/mm/aaaa. */
+        var valorIni = String(opts.valorInicial || '').trim();
+        var mIni = valorIni.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        input.value = mIni
+            ? mIni[3] + '-' + (mIni[2].length < 2 ? '0' : '') + mIni[2] + '-' + (mIni[1].length < 2 ? '0' : '') + mIni[1]
+            : hoyIsoLocal();
+        input.onclick = function () {
+            try { if (input.showPicker) input.showPicker(); } catch (e) { /* ignore */ }
+        };
+        input.onkeydown = function (ev) {
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+                document.getElementById('adminDialogConfirm').click();
+            }
+        };
+
+        btnCancel.classList.remove('admin-hidden');
+        btnCancel.textContent = opts.cancelText || 'Cancelar';
+        btnCancel.className = 'admin-btn admin-btn-ghost';
+        btnConfirm.textContent = opts.confirmText || 'Aceptar';
+        btnConfirm.className = 'admin-btn admin-btn-success';
+
+        return new Promise(function (resolve) {
+            function mostrar() {
+                root.classList.remove('admin-hidden');
+                root.setAttribute('aria-hidden', 'false');
+                document.body.classList.add('admin-dialog-open');
+            }
+            function alCerrar(confirmado) {
+                if (confirmado !== true) {
+                    msgEl.textContent = '';
+                    resolve(null);
+                    return;
+                }
+                var mIso = String(input.value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                var v = mIso ? normalizarDmy(mIso[3] + '/' + mIso[2] + '/' + mIso[1]) : '';
+                if (!v) {
+                    var errEl = document.getElementById('adminDialogFechaError');
+                    if (errEl) errEl.textContent = 'Elige una fecha válida en el calendario.';
+                    pendingResolve = alCerrar;
+                    mostrar();
+                    input.focus();
+                    return;
+                }
+                msgEl.textContent = '';
+                resolve(v);
+            }
+            pendingResolve = alCerrar;
+            mostrar();
+            input.focus();
+        });
+    }
+
     var busyN = 0;
     var busyHideTimer = null;
 
@@ -283,6 +383,7 @@
         confirm: confirm,
         alert: alert,
         confirmPassword: confirmPassword,
+        pedirFecha: pedirFecha,
         mostrarOcupado: mostrarOcupado,
         ocultarOcupado: ocultarOcupado,
         forzarOcultarOcupado: forzarOcultarOcupado,

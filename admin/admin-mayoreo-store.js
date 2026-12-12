@@ -176,6 +176,17 @@
         }, 0);
     }
 
+    /** Borrada a propósito DESPUÉS de la venta del pedido (si la venta es más nueva, el stock se repone). */
+    function lineaEliminadaAProposito(id, pedido) {
+        var meta = leerJson(KEY_META, {});
+        var tomb = Number(meta && meta.lineasEliminadas && meta.lineasEliminadas[String(id)]) || 0;
+        if (!tomb) return false;
+        var tVenta = Number(pedido && pedido.ventaRetailRegistradaEn) || 0;
+        /* Ventas confirmadas desde el 12/12/2026 00:50 siempre reponen su stock (el borrado pedido fue del stock anterior). */
+        if (tVenta >= new Date(2026, 11, 12, 0, 50, 0).getTime()) return false;
+        return tomb >= tVenta;
+    }
+
     function itemsSiPedidoSinLinea(pedido) {
         var k = claveCliente(pedido && pedido.clienteKey);
         var lineas = getLineas();
@@ -183,6 +194,7 @@
         (pedido && pedido.items || []).forEach(function (it) {
             if (!it || it.disponibilidad !== 'si') return;
             var id = idLineaDesdePedidoItem(it, k);
+            if (lineaEliminadaAProposito(id, pedido)) return;
             var hit = lineas.find(function (l) {
                 return l.id === id && l.clienteKey === k;
             });
@@ -233,6 +245,7 @@
         (pedido.items || []).forEach(function (it) {
             if (it.disponibilidad !== 'si') return;
             var id = idLineaDesdePedidoItem(it, k);
+            if (soloFaltantes && lineaEliminadaAProposito(id, pedido)) return;
             var qty = it.cantidad || 1;
             var img = resolverImagenPedidoItem(it);
             var hit = lineas.find(function (l) {
@@ -301,8 +314,60 @@
     }
 
     /** Reaplica stock mayoreo de pedidos con venta confirmada si faltan líneas (p. ej. sync viejo). */
+    /**
+     * Las líneas creadas por pedidos con venta confirmada deben coincidir con los pedidos que existen.
+     * Si el pedido se borró (o sobran piezas), se quita/ajusta la línea y se deja marca de borrado
+     * para que NATY y la nube no la vuelvan a traer.
+     */
+    function reconciliarLineasConPedidos() {
+        var pedidos = leerJson('obebe_mayoreo_pedidos_v1', []);
+        if (!Array.isArray(pedidos)) pedidos = [];
+        var esperado = {};
+        pedidos.forEach(function (p) {
+            if (!p || !p.ventaRetailRegistradaEn || p.estado !== 'revisado') return;
+            var k = claveCliente(p.clienteKey);
+            (p.items || []).forEach(function (it) {
+                if (!it || it.disponibilidad !== 'si') return;
+                var key = k + '|' + idLineaDesdePedidoItem(it, k);
+                esperado[key] = (esperado[key] || 0) + (it.cantidad || 1);
+            });
+        });
+        var lineas = getLineas();
+        var tocadas = 0;
+        var quitadas = [];
+        var ahora = Date.now();
+        var kept = lineas.filter(function (l) {
+            if (!l || !l.pedidoOrigenId) return true;
+            var exp = esperado[l.clienteKey + '|' + l.id] || 0;
+            recalcDisponible(l);
+            var vendidas = l.cantidadVendida || 0;
+            if (exp <= 0) {
+                if (vendidas > 0) return true;
+                quitadas.push(l.id);
+                tocadas += 1;
+                return false;
+            }
+            if ((l.cantidad || 0) > exp) {
+                l.cantidad = Math.max(exp, vendidas);
+                l.actualizadoEn = ahora;
+                recalcDisponible(l);
+                tocadas += 1;
+            }
+            return true;
+        });
+        if (!tocadas) return { ok: true, tocadas: 0 };
+        if (quitadas.length) {
+            var meta = leerJson(KEY_META, {});
+            if (!meta.lineasEliminadas || typeof meta.lineasEliminadas !== 'object') meta.lineasEliminadas = {};
+            quitadas.forEach(function (id) { meta.lineasEliminadas[String(id)] = ahora; });
+            guardarJson(KEY_META, meta);
+        }
+        setLineas(kept);
+        return { ok: true, tocadas: tocadas, quitadas: quitadas.length };
+    }
     function asegurarInventarioDesdePedidosConfirmados() {
         var todos = leerJson('obebe_mayoreo_pedidos_v1', []);
+        try { reconciliarLineasConPedidos(); } catch (eRec) { /* no bloquear */ }
         if (!Array.isArray(todos) || !todos.length) {
             return { ok: true, reparados: 0 };
         }
@@ -351,6 +416,7 @@
         }
         var k = claveCliente(pedido.clienteKey);
         var lineas = getLineas();
+        var quitadas = [];
         (pedido.items || []).forEach(function (it) {
             if (it.disponibilidad !== 'si') return;
             var id = idLineaDesdePedidoItem(it, k);
@@ -361,8 +427,19 @@
             if (idx < 0) return;
             lineas[idx].cantidad = Math.max(0, (lineas[idx].cantidad || 0) - qty);
             lineas[idx].actualizadoEn = Date.now();
-            if (lineas[idx].cantidad <= 0) lineas.splice(idx, 1);
+            if (lineas[idx].cantidad <= 0) {
+                quitadas.push(lineas[idx].id);
+                lineas.splice(idx, 1);
+            }
         });
+        /* Marca de borrado: sin ella la nube (o el usuario NATY) volvía a traer la línea quitada. */
+        if (quitadas.length) {
+            var metaQ = leerJson(KEY_META, {});
+            if (!metaQ.lineasEliminadas || typeof metaQ.lineasEliminadas !== 'object') metaQ.lineasEliminadas = {};
+            var tsQ = Date.now();
+            quitadas.forEach(function (idQ) { metaQ.lineasEliminadas[String(idQ)] = tsQ; });
+            guardarJson(KEY_META, metaQ);
+        }
         lineas.forEach(function (l) {
             recalcDisponible(l);
         });
@@ -617,6 +694,29 @@
         return { ok: true, removed: removed, skipped: skipped, fechaIso: fechaIso, clienteKey: k };
     }
 
+    /** Borra líneas de inventario mayoreo por id y evita que la nube las vuelva a traer. */
+    function eliminarLineasMayoreo(clienteKey, ids) {
+        var k = claveCliente(clienteKey);
+        var set = {};
+        (ids || []).forEach(function (id) { if (id) set[String(id)] = true; });
+        if (!Object.keys(set).length) return { ok: false, error: 'Sin artículos.' };
+        var lineas = getLineas();
+        var removed = 0;
+        var kept = lineas.filter(function (l) {
+            if (!l || l.clienteKey !== k || !set[String(l.id)]) return true;
+            removed += 1;
+            return false;
+        });
+        if (!removed) return { ok: false, error: 'No se encontraron esos artículos.' };
+        var meta = leerJson(KEY_META, {});
+        if (!meta.lineasEliminadas || typeof meta.lineasEliminadas !== 'object') meta.lineasEliminadas = {};
+        var ts = Date.now();
+        Object.keys(set).forEach(function (id) { meta.lineasEliminadas[id] = ts; });
+        guardarJson(KEY_META, meta);
+        setLineas(kept);
+        registrarMetaImportStock(kept.filter(function (l) { return l.clienteKey === k; }));
+        return { ok: true, removed: removed, clienteKey: k };
+    }
     var KEY_LIMPIEZA_NATY_INV_2910 = 'obebe_naty_quitar_inv_20261029_v1';
 
     function ejecutarLimpiezaProgramadaMayoreo() {
@@ -1042,6 +1142,8 @@
         asegurarInventarioDesdePedidosConfirmados: asegurarInventarioDesdePedidosConfirmados,
         revertirInventarioDesdePedido: revertirInventarioDesdePedido,
         eliminarLineasPorFechaStock: eliminarLineasPorFechaStock,
+        eliminarLineasMayoreo: eliminarLineasMayoreo,
+        reconciliarLineasConPedidos: reconciliarLineasConPedidos,
         ejecutarLimpiezaProgramadaMayoreo: ejecutarLimpiezaProgramadaMayoreo,
         resumenGananciaCliente: resumenGananciaCliente,
         FECHA_STOCK_LEGACY: FECHA_STOCK_LEGACY

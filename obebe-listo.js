@@ -44,7 +44,7 @@
 
     cargarExtra('obebe-data-config.js', function() {
         cargarExtra('inventario-columnas.js', function() {
-            cargarExtra('stock-sheet.js?v=20261209a', arrancarInventarioYTienda);
+            cargarExtra('stock-sheet.js?v=20261211aa2', arrancarInventarioYTienda);
         });
     });
     cargarExtra('mercadolibre-web.js', function() {
