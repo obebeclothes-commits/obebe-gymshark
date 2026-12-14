@@ -356,6 +356,7 @@
         { v: 'M', label: 'M' },
         { v: 'L', label: 'L' },
         { v: 'XL', label: 'XL' },
+        { v: 'ONE SIZE', label: 'ONE SIZE' },
         { v: '__otro__', label: 'OTRA' }
     ];
 

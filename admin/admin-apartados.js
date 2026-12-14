@@ -1507,11 +1507,20 @@
                 cancelDanger: true
             }).then(function (ok) {
                 if (!ok) return;
+            /* Animación de carga hasta que termine de guardar. */
+            var ocupadoAp = true;
+            function finCarga() {
+                if (!ocupadoAp) return;
+                ocupadoAp = false;
+                if (ObebeAdminDialog.ocultarOcupado) ObebeAdminDialog.ocultarOcupado();
+            }
+            if (ObebeAdminDialog.mostrarOcupado) ObebeAdminDialog.mostrarOcupado('Guardando apartado…');
             var stockP = ObebeAdminData.aplicarStockApartado
                 ? ObebeAdminData.aplicarStockApartado([], prendas)
                 : Promise.resolve({ ok: true, prendas: prendas });
             stockP.then(function (stockRes) {
                 if (!stockRes || stockRes.ok === false) {
+                    finCarga();
                     if (err) err.textContent = (stockRes && stockRes.error) || 'No se pudo bajar el stock.';
                     return;
                 }
@@ -1527,6 +1536,7 @@
                 notas: (document.getElementById('adminApartadoNotas') || {}).value || ''
             });
             function terminarCreacion(extraMsg) {
+            finCarga();
             document.getElementById('adminApartadoNuevoForm').reset();
             var fechaIn = document.getElementById('adminApartadoAnticipoFecha');
             if (fechaIn) fechaIn.value = hoyIsoDate();
@@ -1581,6 +1591,7 @@
                 terminarCreacion('El apartado se guardó, pero el anticipo falló: ' + (e.message || e));
             });
             }).catch(function (e) {
+                finCarga();
                 if (err) err.textContent = e.message || String(e);
             });
             });

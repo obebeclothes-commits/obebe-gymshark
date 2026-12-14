@@ -2435,6 +2435,35 @@
         return buckets;
     }
 
+    /** Ventas por año calendario: desde el primer año con ventas (máx. N años) hasta el actual. */
+    function ventasPorAnio(ventas, maxAnios) {
+        maxAnios = maxAnios || 5;
+        var anioActual = new Date().getFullYear();
+        var primero = anioActual;
+        (ventas || []).forEach(function (v) {
+            if (!esLineaVentaRetail(v) || !v.fechaIso || v.fechaIso.length < 4) return;
+            var y = parseInt(v.fechaIso.slice(0, 4), 10);
+            if (y > 2000 && y <= anioActual && y < primero) primero = y;
+        });
+        var desde = Math.max(primero, anioActual - maxAnios + 1);
+        var buckets = [];
+        var porKey = {};
+        for (var y2 = desde; y2 <= anioActual; y2++) {
+            var b = { key: String(y2), label: String(y2), monto: 0, count: 0 };
+            buckets.push(b);
+            porKey[b.key] = b;
+        }
+        (ventas || []).forEach(function (v) {
+            if (!esLineaVentaRetail(v) || !v.fechaIso || v.fechaIso.length < 4) return;
+            var b2 = porKey[v.fechaIso.slice(0, 4)];
+            if (b2) {
+                b2.monto += v.precio || 0;
+                b2.count += 1;
+            }
+        });
+        return buckets;
+    }
+
     /** Últimas N semanas (lunes–domingo, incl. semana actual). */
     function ventasPorSemana(ventas, cantidadSemanas) {
         cantidadSemanas = cantidadSemanas || 12;
@@ -6644,6 +6673,7 @@
         calcularResumenVentas: calcularResumenVentas,
         ventasPorMes: ventasPorMes,
         ventasPorSemana: ventasPorSemana,
+        ventasPorAnio: ventasPorAnio,
         calcularPerfilesClientes: calcularPerfilesClientes,
         actualizarContactoCliente: actualizarContactoCliente,
         filtrarClientes: filtrarClientes,

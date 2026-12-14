@@ -1,0 +1,16 @@
+---
+description: Recordar regenerar el sitemap cuando se actualizan fotos o stock de la tienda
+alwaysApply: true
+---
+
+# Recordatorio: sitemap de obebe.store
+
+Cuando el usuario diga que subió fotos nuevas o actualizó el stock de la tienda
+(`python scripts/importar-stock.py ...`, cambios en `productos-hombre.js` / `productos-mujer.js`),
+recuérdale y ofrece hacer lo siguiente:
+
+1. Correr `node scripts/generar-sitemap.js` (regenera `sitemap.xml` con los productos con stock).
+2. Subir `sitemap.xml` y los demás cambios a GitHub (rama `main`), solo si el usuario lo confirma.
+3. No hace falta reenviar el sitemap en Search Console: Google lo vuelve a leer solo.
+
+Nota: `scripts/` está en `.gitignore`; el script solo vive en el equipo del usuario.

@@ -527,6 +527,16 @@
         );
     }
 
+    function graficoBarrasVentasPorAnio(ventas) {
+        return graficoBarrasVentas(
+            ObebeAdminData.ventasPorAnio(ventas, 5),
+            'Ventas por año',
+            'Por año calendario',
+            'Gráfico de ventas por año',
+            optsChartVentasMovil()
+        );
+    }
+
     function graficoBarrasVentasPorSemana(ventas) {
         return graficoBarrasVentas(
             ObebeAdminData.ventasPorSemana(ventas, 12),
@@ -710,6 +720,7 @@
             '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Cuenta</th><th>Total</th></tr></thead><tbody>' +
             (cuentasMesHtml || '<tr><td colspan="2">Sin datos</td></tr>') + '</tbody></table></div></div></div>' +
             graficoBarrasVentasPorSemana(lineas) +
+            graficoBarrasVentasPorAnio(lineas) +
             '<div class="admin-panel">' +
             '<div class="admin-panel-head admin-panel-head--ventas-reg">' +
             '<h3>Registro de ventas</h3>' +
@@ -1206,6 +1217,7 @@
             '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Cuenta</th><th>Total</th></tr></thead><tbody>' +
             (cuentasMesHtml || '<tr><td colspan="2">Sin datos</td></tr>') + '</tbody></table></div></div></div>' +
             graficoBarrasVentasPorSemana(datosCache.ventas || []) +
+            graficoBarrasVentasPorAnio(datosCache.ventas || []) +
             '<div class="admin-panel">' +
             '<div class="admin-panel-head admin-panel-head--ventas-reg">' +
             '<h3>Registro de ventas</h3>' +

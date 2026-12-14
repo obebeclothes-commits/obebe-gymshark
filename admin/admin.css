@@ -6979,3 +6979,12 @@ html[data-admin-theme="light"] .admin-po-edit.is-active {
     margin-bottom: 0.35rem;
 }
 
+
+/* Apartados: el nombre de la prenda se ve completo (sin barra de scroll horizontal) */
+.admin-apartado-prendas-wrap .admin-ap-prenda-nombre-cell {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    padding-bottom: 0;
+}
