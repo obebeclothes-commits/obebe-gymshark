@@ -418,6 +418,11 @@
         }
         add(global.ObebeAdminData && ObebeAdminData.CLIENTE_MAYOREO_DEFAULT || 'NATY');
         try {
+            if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.clientesRegistrados) {
+                ObebeAdminMayoreoCloud.clientesRegistrados().forEach(function (c) { add(c.nombre); });
+            }
+        } catch (eReg) { /* ignore */ }
+        try {
             if (global.ObebeMayoreoPedidosStore && ObebeMayoreoPedidosStore.getPedidos) {
                 ObebeMayoreoPedidosStore.getPedidos().forEach(function (p) {
                     if (!p) return;
@@ -929,7 +934,7 @@
         if (!body) {
             body = '<tr><td colspan="' + (cols.length + 2) + '">' + esc(vacio) + '</td></tr>';
         }
-        var titulo = '<div class="admin-compras-section-head"><h3 class="admin-compras-section-title">Compras</h3>' +
+        var titulo = '<div class="admin-compras-section-head">' +
             '<p class="admin-muted-text admin-inv-stock-count">' + esc(textoConteoCompras(filasActivasEnCompras())) + '</p>' +
             '<div class="admin-compras-section-search">' + htmlBuscadorCompras() + '</div>' +
             renderComprasToolbar() + '</div>';

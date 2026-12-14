@@ -142,10 +142,11 @@
             '<select id="' + id + '" class="admin-venta-pago-select admin-vr-cuenta-select">' + opts + '</select></div>';
     }
 
-    function vendedorFijoNaty(id) {
+    function vendedorFijoNaty(id, nombre) {
+        nombre = String(nombre || 'NATY');
         return '<div class="admin-field"><label>Vendedor</label>' +
-            '<input type="hidden" id="' + esc(id) + '" value="NATY">' +
-            '<p class="admin-muted-text" style="margin:0.35rem 0 0">NATY</p></div>';
+            '<input type="hidden" id="' + esc(id) + '" value="' + esc(nombre) + '">' +
+            '<p class="admin-muted-text" style="margin:0.35rem 0 0">' + esc(nombre) + '</p></div>';
     }
 
     function hoyIsoVenta() {
@@ -166,10 +167,10 @@
         return p[2] + '/' + p[1] + '/' + p[0];
     }
 
-    function camposPagoVendedorRetail(cuentaId, vendId, fechaId, esMayoreo) {
+    function camposPagoVendedorRetail(cuentaId, vendId, fechaId, esMayoreo, vendedorNombre) {
         if (esMayoreo) {
             return '<div class="admin-field-row admin-vr-pago-fila">' +
-                selectMetodoPagoNaty(cuentaId) + vendedorFijoNaty(vendId) +
+                selectMetodoPagoNaty(cuentaId) + vendedorFijoNaty(vendId, vendedorNombre) +
                 campoFechaVenta(fechaId) + '</div>';
         }
         return '<div class="admin-field-row admin-vr-pago-fila">' +
@@ -636,7 +637,7 @@
             var tituloReg = 'Registrar venta';
             var panelesCliente =
                 '<div id="adminVentaRetailPanelExistente" class="admin-venta-retail-panel">' +
-                camposPagoVendedorRetail('adminVentaRetailCuentaEx', 'adminVentaRetailVendedorEx', 'adminVentaRetailFechaEx', !!cfgMayoreo) +
+                camposPagoVendedorRetail('adminVentaRetailCuentaEx', 'adminVentaRetailVendedorEx', 'adminVentaRetailFechaEx', !!cfgMayoreo, opts.vendedor) +
                 '<div id="adminVrTarjetaSlotEx"></div></div>' +
                 '<div id="adminVentaRetailPanelNuevo" class="admin-venta-retail-panel admin-hidden">' +
                 '<div class="admin-ap-nuevo-fila">' +
@@ -651,10 +652,10 @@
                 '</div>' +
                 '<div class="admin-field admin-field-grow"><label for="adminVentaRetailLinkNuevo">Link <span class="admin-label-opt">(opc.)</span></label>' +
                 '<input type="text" id="adminVentaRetailLinkNuevo" placeholder="https://…"></div></div>' +
-                camposPagoVendedorRetail('adminVentaRetailCuentaNuevo', 'adminVentaRetailVendedorNuevo', 'adminVentaRetailFechaNuevo', !!cfgMayoreo) +
+                camposPagoVendedorRetail('adminVentaRetailCuentaNuevo', 'adminVentaRetailVendedorNuevo', 'adminVentaRetailFechaNuevo', !!cfgMayoreo, opts.vendedor) +
                 '<div id="adminVrTarjetaSlotNuevo"></div></div>';
             var btnConfirm = cfgMayoreo ? 'Vender' : 'Vender y descontar stock';
-            return '<div class="admin-panel"><div class="admin-panel-head"><h3>' + tituloReg + '</h3></div>' +
+            return '<div class="admin-panel">' +
                 '<div class="admin-venta-retail-cliente">' +
                 '<div class="admin-ap-cliente-fila">' +
                 '<div class="admin-ped-genero-btns">' +
@@ -737,7 +738,7 @@
                     if (errEl) errEl.textContent = 'Elige método de pago: Efectivo, Transferencia o Tarjeta crédito.';
                     return false;
                 }
-                meta.vendedor = 'NATY';
+                meta.vendedor = String(opts.vendedor || 'NATY');
                 return true;
             }
             if (CUENTAS_RETAIL.indexOf(meta.cuenta) < 0) {

@@ -1055,8 +1055,7 @@
     function guardarMetaCompradores(clienteKey, map) {
         try {
             localStorage.setItem(metaCompradoresKey(clienteKey), JSON.stringify(map || {}));
-            if (claveCliente(clienteKey) === 'naty' && global.ObebeAdminMayoreoCloud &&
-                ObebeAdminMayoreoCloud.notifyMayoreoNatySaved) {
+            if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.notifyMayoreoNatySaved) {
                 ObebeAdminMayoreoCloud.notifyMayoreoNatySaved();
             }
         } catch (e) { /* ignore */ }

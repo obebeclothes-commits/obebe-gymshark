@@ -1,14 +1,23 @@
 (function (global) {
     'use strict';
 
-    var PACK_ID = 'obebe-mayoreo-pack-naty';
+    /* Un paquete (blob) aislado por cliente de mayoreo: mayoreo_<clave>. NATY = 'naty'. */
     var MODULE_KEY = 'mayoreo_naty';
     var KEY_LINEAS = 'obebe_mayoreo_lineas_v1';
     var KEY_VENTAS = 'obebe_mayoreo_ventas_v1';
     var KEY_PEDIDOS = 'obebe_mayoreo_pedidos_v1';
     var KEY_PEDIDOS_ELIMINADOS = 'obebe_mayoreo_pedidos_eliminados_v1';
     var KEY_META = 'obebe_mayoreo_meta_v1';
-    var KEY_META_COMPR = 'obebe_mayoreo_meta_compradores_naty';
+    var KEY_CLIENTES_REG = 'obebe_mayoreo_clientes_registrados_v1';
+    var CLAVE_RE = /^[a-z0-9]{2,24}$/;
+
+    function normKey(k) {
+        return String(k == null ? '' : k).trim().toLowerCase();
+    }
+
+    function moduleKeyDe(k) { return 'mayoreo_' + normKey(k); }
+    function packIdDe(k) { return 'obebe-mayoreo-pack-' + normKey(k); }
+    function keyMetaComprDe(k) { return 'obebe_mayoreo_meta_compradores_' + normKey(k); }
 
     var pushTimer = null;
     var aplicandoRemoto = 0;
@@ -373,6 +382,88 @@
         }
     }
 
+    /** Clave del cliente de la sesión de mayoreo ('' si es OBEBE admin). */
+    function claveSesionMayoreo() {
+        try {
+            var ses = global.ObebeAdminAuth && ObebeAdminAuth.leerSesion ? ObebeAdminAuth.leerSesion() : null;
+            if (!ses || !ses.user || !ObebeAdminAuth.esMayoreoCliente(ses.user)) return '';
+            return normKey(ses.user.clienteMayoreo) || 'naty';
+        } catch (e) {
+            return '';
+        }
+    }
+
+    /** Clientes de mayoreo registrados (solo OBEBE los conoce): [{ clave, nombre }]; NATY siempre incluida. */
+    function leerClientesRegistradosDetalle() {
+        var arr = leerJson(KEY_CLIENTES_REG, []);
+        var out = [{ clave: 'naty', nombre: 'NATY' }];
+        (Array.isArray(arr) ? arr : []).forEach(function (it) {
+            var k = normKey(it && it.clave);
+            if (!CLAVE_RE.test(k) || out.some(function (o) { return o.clave === k; })) return;
+            out.push({ clave: k, nombre: String(it.nombre || k).trim() || k });
+        });
+        return out;
+    }
+
+    function leerClientesRegistrados() {
+        return leerClientesRegistradosDetalle().map(function (c) { return c.clave; });
+    }
+
+    function guardarClientesRegistrados(usuarios) {
+        var out = [];
+        (usuarios || []).forEach(function (u) {
+            var k = normKey(u && u.clienteKey);
+            if (!CLAVE_RE.test(k) || k === 'naty' || out.some(function (o) { return o.clave === k; })) return;
+            out.push({ clave: k, nombre: String(u.nombre || k).trim() || k });
+        });
+        guardarJson(KEY_CLIENTES_REG, out);
+        return leerClientesRegistradosDetalle();
+    }
+    /** Claves que esta sesión sincroniza: la propia (cliente) o todas las registradas (OBEBE). */
+    function clavesObjetivo() {
+        var propia = claveSesionMayoreo();
+        return propia ? [propia] : leerClientesRegistrados();
+    }
+
+    function claveDeLinea(l) {
+        return normKey(l && (l.clienteKey || l.cliente)) || 'naty';
+    }
+
+    function claveDeVenta(v) {
+        return normKey(v && v.clienteKey) || 'naty';
+    }
+
+    function claveDePedido(p) {
+        return normKey(p && p.clienteKey) || 'naty';
+    }
+
+    /** true si el id de tombstone puede pertenecer al cliente k (los ids con nombre llevan su clave al inicio). */
+    function idTombstoneDe(id, k) {
+        id = String(id || '');
+        return id.indexOf('::') < 0 || id.indexOf(k + '::') === 0;
+    }
+
+    function filtrarMapaTombstones(map, k, soloPrefijo) {
+        var out = {};
+        Object.keys(map || {}).forEach(function (id) {
+            var ok = soloPrefijo ? (String(id).indexOf(k + '::') === 0) : idTombstoneDe(id, k);
+            if (ok) out[id] = map[id];
+        });
+        return out;
+    }
+
+    /** meta del cliente k: su propia entrada + lápidas (sin ids de otros clientes). */
+    function metaParaCliente(metaAll, k) {
+        metaAll = metaAll && typeof metaAll === 'object' ? metaAll : {};
+        var out = {};
+        if (metaAll[k] && typeof metaAll[k] === 'object') out[k] = metaAll[k];
+        out.ventasEliminadas = Object.assign({}, metaAll.ventasEliminadas || {});
+        out.pedidosEliminados = Object.assign({}, metaAll.pedidosEliminados || {});
+        out.lineasEliminadas = filtrarMapaTombstones(metaAll.lineasEliminadas, k, false);
+        out.ventasEliminadasHuellas = filtrarMapaTombstones(metaAll.ventasEliminadasHuellas, k, true);
+        return out;
+    }
+
     function comprasEarlyDesdeStore() {
         var Store = global.ObebeComprasStore;
         if (!Store || !Store.getAll) return [];
@@ -432,23 +523,27 @@
         });
     }
 
-    function packDesdeLocal() {
-        var meta = leerJson(KEY_META, {}) || {};
+    function packDesdeLocal(k) {
+        k = normKey(k) || 'naty';
+        var metaAll = leerJson(KEY_META, {}) || {};
+        var meta = metaParaCliente(metaAll, k);
         var eliminados = Object.assign(
             {},
-            (meta.pedidosEliminados && typeof meta.pedidosEliminados === 'object')
-                ? meta.pedidosEliminados : {},
+            meta.pedidosEliminados,
             leerPedidosEliminadosLocal()
         );
         meta.pedidosEliminados = eliminados;
         var pack = {
-            id: PACK_ID,
-            clienteKey: 'naty',
-            lineas: leerJson(KEY_LINEAS, []),
-            ventas: leerJson(KEY_VENTAS, []),
-            pedidos: filtrarPedidosEliminados(leerJson(KEY_PEDIDOS, []), eliminados),
+            id: packIdDe(k),
+            clienteKey: k,
+            lineas: (leerJson(KEY_LINEAS, []) || []).filter(function (l) { return claveDeLinea(l) === k; }),
+            ventas: (leerJson(KEY_VENTAS, []) || []).filter(function (v) { return claveDeVenta(v) === k; }),
+            pedidos: filtrarPedidosEliminados(
+                (leerJson(KEY_PEDIDOS, []) || []).filter(function (p) { return claveDePedido(p) === k; }),
+                eliminados
+            ),
             meta: meta,
-            metaCompradores: leerJson(KEY_META_COMPR, {}),
+            metaCompradores: leerJson(keyMetaComprDe(k), {}),
             actualizadoEn: Date.now()
         };
         var early = comprasEarlyDesdeStore();
@@ -463,18 +558,20 @@
         return pack;
     }
 
-    function packDesdePayload(arr) {
+    function packDesdePayload(arr, k) {
+        k = normKey(k) || 'naty';
         if (!Array.isArray(arr)) return null;
         var hit = arr.find(function (x) {
-            return x && (x.id === PACK_ID || x._modulo === 'mayoreo_naty');
+            return x && (x.id === packIdDe(k) || x._modulo === moduleKeyDe(k));
         });
         if (!hit) return null;
+        /* Defensa en profundidad: ignora cualquier dato que no sea de este cliente. */
         return {
-            id: PACK_ID,
-            clienteKey: hit.clienteKey || 'naty',
-            lineas: Array.isArray(hit.lineas) ? hit.lineas : [],
-            ventas: Array.isArray(hit.ventas) ? hit.ventas : [],
-            pedidos: Array.isArray(hit.pedidos) ? hit.pedidos : [],
+            id: packIdDe(k),
+            clienteKey: k,
+            lineas: (Array.isArray(hit.lineas) ? hit.lineas : []).filter(function (l) { return claveDeLinea(l) === k; }),
+            ventas: (Array.isArray(hit.ventas) ? hit.ventas : []).filter(function (v) { return claveDeVenta(v) === k; }),
+            pedidos: (Array.isArray(hit.pedidos) ? hit.pedidos : []).filter(function (p) { return claveDePedido(p) === k; }),
             meta: hit.meta && typeof hit.meta === 'object' ? hit.meta : {},
             metaCompradores: hit.metaCompradores && typeof hit.metaCompradores === 'object'
                 ? hit.metaCompradores : {},
@@ -485,7 +582,6 @@
     }
 
     function payloadParaCloud(pack) {
-        pack = pack || packDesdeLocal();
         pack.actualizadoEn = Date.now();
         return [pack];
     }
@@ -493,6 +589,7 @@
     function fusionarPacks(local, cloud) {
         if (!cloud) return local;
         if (!local) return cloud;
+        var k = normKey(local.clienteKey || cloud.clienteKey) || 'naty';
         /* NATY nunca manda su lista early: la fuente de verdad es la que publica OBEBE. */
         var pickEarly = esSesionMayoreoCliente()
             ? {
@@ -528,8 +625,8 @@
         var pedidosFus = pedidosSinDuplicadoNaty2910(fusionarPorId(local.pedidos, cloud.pedidos));
         pedidosFus = filtrarPedidosEliminados(pedidosFus, metaFus.pedidosEliminados);
         return {
-            id: PACK_ID,
-            clienteKey: 'naty',
+            id: packIdDe(k),
+            clienteKey: k,
             lineas: fusionarLineasMayoreo(local.lineas, cloud.lineas).filter(function (l) {
                 /* Solo se descarta si la marca de borrado es más nueva que la línea (stock nuevo del mismo artículo sí entra). */
                 return !(l && l.id && lineasElim[String(l.id)] &&
@@ -553,6 +650,7 @@
             pedidosAntes = localStorage.getItem(KEY_PEDIDOS) || '';
         } catch (e) { /* ignore */ }
         try {
+            var k = normKey(pack.clienteKey) || 'naty';
             var metaPack = pack.meta || {};
             var eliminadosPack = Object.assign(
                 {},
@@ -562,11 +660,23 @@
             );
             metaPack.pedidosEliminados = eliminadosPack;
             guardarJson(KEY_PEDIDOS_ELIMINADOS, eliminadosPack);
-            guardarJson(KEY_LINEAS, pack.lineas || []);
-            guardarJson(KEY_VENTAS, pack.ventas || []);
-            guardarJson(KEY_PEDIDOS, filtrarPedidosEliminados(pack.pedidos || [], eliminadosPack));
-            guardarJson(KEY_META, metaPack);
-            guardarJson(KEY_META_COMPR, pack.metaCompradores || {});
+            /* Solo se reemplaza lo de este cliente; lo de otros clientes (OBEBE) queda intacto. */
+            var otrasLineas = (leerJson(KEY_LINEAS, []) || []).filter(function (l) { return claveDeLinea(l) !== k; });
+            var otrasVentas = (leerJson(KEY_VENTAS, []) || []).filter(function (v) { return claveDeVenta(v) !== k; });
+            var otrosPedidos = (leerJson(KEY_PEDIDOS, []) || []).filter(function (p) { return claveDePedido(p) !== k; });
+            guardarJson(KEY_LINEAS, otrasLineas.concat(pack.lineas || []));
+            guardarJson(KEY_VENTAS, otrasVentas.concat(pack.ventas || []));
+            guardarJson(KEY_PEDIDOS, otrosPedidos.concat(
+                filtrarPedidosEliminados(pack.pedidos || [], eliminadosPack)
+            ));
+            var metaLocalAll = leerJson(KEY_META, {}) || {};
+            var metaNueva = Object.assign({}, metaLocalAll);
+            if (metaPack[k]) metaNueva[k] = metaPack[k];
+            ['ventasEliminadas', 'ventasEliminadasHuellas', 'lineasEliminadas', 'pedidosEliminados'].forEach(function (mk) {
+                metaNueva[mk] = fusionarVentasEliminadas(metaLocalAll[mk] || null, metaPack[mk] || null);
+            });
+            guardarJson(KEY_META, metaNueva);
+            guardarJson(keyMetaComprDe(k), pack.metaCompradores || {});
             if (global.ObebeAdminModulosCloud &&
                 ObebeAdminModulosCloud.aplicarComprasEarlyEnLocal) {
                 if (pack.comprasEarly && pack.comprasEarly.length) {
@@ -653,40 +763,69 @@
         return merged;
     }
 
-    function leerPackNubeMayoreo() {
-        return global.ObebeAdminBackend.callAdminApi('getAdminModuloBlob', { moduleKey: MODULE_KEY })
-            .then(function (res) { return packDesdePayload(res && res.payload); });
+    function leerPackNubeMayoreo(k) {
+        k = normKey(k) || 'naty';
+        return global.ObebeAdminBackend.callAdminApi('getAdminModuloBlob', { moduleKey: moduleKeyDe(k) })
+            .then(function (res) { return packDesdePayload(res && res.payload, k); });
     }
 
-    function subirPackMayoreoNaty(pack) {
+    function subirPackMayoreo(pack, k) {
+        k = normKey(k) || 'naty';
         return global.ObebeAdminBackend.callAdminApi('setAdminModuloBlob', {
-            moduleKey: MODULE_KEY,
+            moduleKey: moduleKeyDe(k),
             payload: payloadParaCloud(pack)
+        });
+    }
+
+    /** Ejecuta fn(clave) para cada cliente de esta sesión, sin que el fallo de uno frene a los demás. */
+    function porCadaClave(fn) {
+        var errores = [];
+        var resultados = [];
+        var chain = Promise.resolve();
+        clavesObjetivo().forEach(function (k) {
+            chain = chain.then(function () {
+                return Promise.resolve().then(function () { return fn(k); }).then(function (r) {
+                    resultados.push(r);
+                }, function (err) {
+                    errores.push(err);
+                });
+            });
+        });
+        return chain.then(function () { return { errores: errores, resultados: resultados }; });
+    }
+
+    function publicarEarlyUno(k, early, ts, opts) {
+        return leerPackNubeMayoreo(k).then(function (cloud) {
+            if (!early.length && !opts.forzarVacio) {
+                /* Sin early aquí: solo vacía la lista del cliente si en la nube quedó algo viejo. */
+                var enNube = cloud && Array.isArray(cloud.comprasEarly) ? cloud.comprasEarly.length : 0;
+                if (!enNube) return { ok: true, early: 0, omitido: true };
+            }
+            if (!early.length) marcarEarlyClearLocal(ts);
+            var local = packDesdeLocal(k);
+            var merged = cloud ? fusionarPacks(local, cloud) : local;
+            merged.comprasEarly = early;
+            merged.comprasEarlyEn = ts;
+            return subirPackMayoreo(merged, k).then(function () {
+                return { ok: true, early: early.length, vaciado: !early.length };
+            });
         });
     }
 
     function publicarComprasEarlyParaNaty(opts) {
         opts = opts || {};
         if (!canSync()) return Promise.resolve({ ok: false, offline: true });
-        /* Solo OBEBE decide qué early access ve NATY; el cliente nunca publica esa lista. */
+        /* Solo OBEBE decide qué early access ven los clientes; ellos nunca publican esa lista. */
         if (esSesionMayoreoCliente()) return Promise.resolve({ ok: true, early: 0, omitido: true });
         var early = comprasEarlyDesdeStore();
         var ts = Date.now();
         return enColaNubeMayoreo(function () {
-            return leerPackNubeMayoreo().then(function (cloud) {
-                if (!early.length && !opts.forzarVacio) {
-                    /* Sin early aquí: solo vacía la lista de NATY si en la nube quedó algo viejo. */
-                    var enNube = cloud && Array.isArray(cloud.comprasEarly) ? cloud.comprasEarly.length : 0;
-                    if (!enNube) return { ok: true, early: 0, omitido: true };
-                }
-                if (!early.length) marcarEarlyClearLocal(ts);
-                var local = packDesdeLocal();
-                var merged = cloud ? fusionarPacks(local, cloud) : local;
-                merged.comprasEarly = early;
-                merged.comprasEarlyEn = ts;
-                return subirPackMayoreoNaty(merged).then(function () {
-                    return { ok: true, early: early.length, vaciado: !early.length };
-                });
+            return porCadaClave(function (k) {
+                return publicarEarlyUno(k, early, ts, opts);
+            }).then(function (r) {
+                if (r.errores.length && !r.resultados.length) throw r.errores[0];
+                var vaciado = !early.length;
+                return { ok: true, early: early.length, vaciado: vaciado };
             });
         }).catch(function (err) {
             console.warn('[admin-mayoreo-cloud] publicar early', err);
@@ -694,78 +833,105 @@
         });
     }
 
+    function syncUno(k) {
+        var local = packDesdeLocal(k);
+        var cloudPackRef = null;
+        var merged = null;
+        return leerPackNubeMayoreo(k)
+            .then(function (cloud) {
+                cloudPackRef = cloud;
+                merged = fusionarPacks(local, cloudPackRef);
+                aplicarPackLocal(merged);
+                merged = fusionarPacks(packDesdeLocal(k), cloudPackRef);
+                return leerPackNubeMayoreo(k);
+            })
+            .then(function (cloudOtraVez) {
+                repararInventarioTrasPack();
+                merged = fusionarPacks(packDesdeLocal(k), cloudOtraVez || cloudPackRef);
+                var aSubir = preservarEarlyEnPackSubida(merged, cloudOtraVez || cloudPackRef);
+                return subirPackMayoreo(aSubir, k);
+            });
+    }
+
+    function mensajeErrorSync(err) {
+        var msg = (err && err.message) ? String(err.message) : String(err);
+        if (msg.indexOf('moduleKey no permitido') !== -1) {
+            msg = 'La API de Supabase no acepta este módulo de mayoreo. Ejecuta deploy-admin-api.ps1 (ver DESPLIEGAR-ADMIN-API.md).';
+        }
+        return msg;
+    }
+
     function syncMayoreoNaty() {
         if (!canSync()) return Promise.resolve({ ok: false, offline: true });
         return enColaNubeMayoreo(function () {
-            var local = packDesdeLocal();
-            var cloudPackRef = null;
-            var merged = null;
-            return leerPackNubeMayoreo()
-                .then(function (cloud) {
-                    cloudPackRef = cloud;
-                    merged = fusionarPacks(local, cloudPackRef);
-                    aplicarPackLocal(merged);
-                    merged = fusionarPacks(packDesdeLocal(), cloudPackRef);
-                    return leerPackNubeMayoreo();
-                })
-                .then(function (cloudOtraVez) {
-                    repararInventarioTrasPack();
-                    merged = fusionarPacks(packDesdeLocal(), cloudOtraVez || cloudPackRef);
-                    var aSubir = preservarEarlyEnPackSubida(merged, cloudOtraVez || cloudPackRef);
-                    return subirPackMayoreoNaty(aSubir);
-                })
-                .then(function () { return { ok: true }; });
+            return porCadaClave(syncUno).then(function (r) {
+                if (r.errores.length) throw r.errores[0];
+                return { ok: true };
+            });
         }).catch(function (err) {
-            var msg = (err && err.message) ? String(err.message) : String(err);
-            if (msg.indexOf('moduleKey no permitido') !== -1) {
-                msg = 'La API de Supabase no acepta mayoreo_naty. Ejecuta deploy-admin-api.ps1 (ver DESPLIEGAR-ADMIN-API.md).';
-            }
-            if (msg.indexOf('moduleKey no permitido') === -1) {
+            var msg = mensajeErrorSync(err);
+            if (String((err && err.message) || '').indexOf('moduleKey no permitido') === -1) {
                 console.warn('[admin-mayoreo-cloud] sync', err);
             }
             return { ok: false, error: msg };
         });
     }
 
-    /** Solo descarga mayoreo_naty (early, pedidos) sin subir — no bloquea la UI ni pisa la nube. */
+    function pullUno(k) {
+        var local = packDesdeLocal(k);
+        return leerPackNubeMayoreo(k).then(function (cloud) {
+            if (!cloud) return { vacio: true };
+            aplicarPackLocal(fusionarPacks(local, cloud));
+            return { ok: true };
+        });
+    }
+
+    /** Solo descarga el paquete de mayoreo (early, pedidos) sin subir — no bloquea la UI ni pisa la nube. */
     function pullMayoreoNatyDesdeNube() {
         if (!canSync()) return Promise.resolve({ ok: false, offline: true });
-        var local = packDesdeLocal();
-        return leerPackNubeMayoreo()
-            .then(function (cloud) {
-                if (!cloud) {
-                    var r0 = repararInventarioTrasPack();
-                    if (r0 && r0.reparados > 0) {
-                        return pushMayoreoNatyNow().then(function () { return { ok: true, reparado: true }; });
-                    }
-                    return { ok: true, vacio: true };
-                }
-                var merged = fusionarPacks(local, cloud);
-                aplicarPackLocal(merged);
-                var r = repararInventarioTrasPack();
-                if (r && r.reparados > 0) {
-                    return pushMayoreoNatyNow().then(function () { return { ok: true, reparado: true }; });
-                }
-                return { ok: true };
-            })
-            .catch(function (err) {
-                console.warn('[admin-mayoreo-cloud] pull', err);
-                return { ok: false, error: (err && err.message) || String(err) };
-            });
+        return porCadaClave(pullUno).then(function (r) {
+            if (r.errores.length && !r.resultados.length) throw r.errores[0];
+            var r0 = repararInventarioTrasPack();
+            if (r0 && r0.reparados > 0) {
+                return pushMayoreoNatyNow().then(function () { return { ok: true, reparado: true }; });
+            }
+            var todosVacios = r.resultados.length && r.resultados.every(function (x) { return x && x.vacio; });
+            return todosVacios ? { ok: true, vacio: true } : { ok: true };
+        }).catch(function (err) {
+            console.warn('[admin-mayoreo-cloud] pull', err);
+            return { ok: false, error: (err && err.message) || String(err) };
+        });
+    }
+
+    function pushUno(k) {
+        var local = packDesdeLocal(k);
+        return leerPackNubeMayoreo(k).then(function (cloud) {
+            var merged = fusionarPacks(local, cloud);
+            var aSubir = preservarEarlyEnPackSubida(merged, cloud);
+            return subirPackMayoreo(aSubir, k);
+        });
     }
 
     function pushMayoreoNatyNow() {
         if (!canSync()) return Promise.resolve({ ok: false, offline: true });
         return enColaNubeMayoreo(function () {
-            var local = packDesdeLocal();
-            return leerPackNubeMayoreo().then(function (cloud) {
-                var merged = fusionarPacks(local, cloud);
-                var aSubir = preservarEarlyEnPackSubida(merged, cloud);
-                return subirPackMayoreoNaty(aSubir).then(function () { return { ok: true }; });
+            return porCadaClave(pushUno).then(function (r) {
+                if (r.errores.length && !r.resultados.length) throw r.errores[0];
+                return { ok: true };
             });
         }).catch(function (err) {
             console.warn('[admin-mayoreo-cloud] push', err);
             return { ok: false, error: (err && err.message) || String(err) };
+        });
+    }
+
+    /** OBEBE: descarga la lista de clientes de mayoreo registrados (para saber qué paquetes sincronizar). */
+    function refrescarClientesRegistrados() {
+        if (!canSync() || claveSesionMayoreo()) return Promise.resolve(leerClientesRegistrados());
+        return global.ObebeAdminBackend.callAdminApi('listMayoreoUsers', {}).then(function (res) {
+            return guardarClientesRegistrados((res && res.usuarios) || []);
+        }).catch(function () {
+            return leerClientesRegistrados();
         });
     }
 
@@ -802,6 +968,9 @@
         pushMayoreoNatyNow: pushMayoreoNatyNow,
         notifyMayoreoNatySaved: notifyMayoreoNatySaved,
         publicarComprasEarlyParaNaty: publicarComprasEarlyParaNaty,
+        refrescarClientesRegistrados: refrescarClientesRegistrados,
+        clientesRegistrados: leerClientesRegistradosDetalle,
+        claveSesionMayoreo: claveSesionMayoreo,
         marcarEarlyClearLocal: marcarEarlyClearLocal,
         tsEarlyClearLocal: tsEarlyClearLocal
     };

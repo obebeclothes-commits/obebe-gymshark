@@ -222,6 +222,25 @@
         return 0;
     }
 
+    /** Nombre mostrado como vendedor: el del usuario de la sesión de mayoreo (o el cliente registrado). */
+    function nombreVendedorMayoreo(clienteKey) {
+        try {
+            var ses = global.ObebeAdminAuth && ObebeAdminAuth.leerSesion ? ObebeAdminAuth.leerSesion() : null;
+            if (ses && ses.user && ObebeAdminAuth.esMayoreoCliente(ses.user)) {
+                return ses.user.nombre || ses.user.usuario || 'NATY';
+            }
+            var k = String(clienteKey || 'naty').trim().toLowerCase();
+            var reg = (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.clientesRegistrados)
+                ? ObebeAdminMayoreoCloud.clientesRegistrados() : [];
+            for (var i = 0; i < reg.length; i++) {
+                if (reg[i].clave === k) return reg[i].nombre;
+            }
+            return k.toUpperCase();
+        } catch (e) {
+            return 'NATY';
+        }
+    }
+
     /** Precio que Naty captura en su inventario (H); vacío/0 si ella no lo guardó aún. */
     function precioVentaNatyDesdeLinea(l) {
         if (!l || !l.precioVentaNatyManual) return 0;
@@ -492,7 +511,7 @@
                     color: det.color,
                     segmento: det.segmento || 'Hombre',
                     cliente: v.comprador || '',
-                    vendedor: 'NATY',
+                    vendedor: nombreVendedorMayoreo(clienteKey),
                     cuenta: cuentaLbl,
                     telefono: meta.telefono || '',
                     redSocial: meta.redPrincipal || '',

@@ -61,7 +61,8 @@
         opts = opts || {};
 
         function filasVivas() {
-            if (opts.preferirFilasOpts && opts.filas && opts.filas.length) return opts.filas;
+            /* Mayoreo: solo sus propias filas (nunca caer al inventario de OBEBE aunque esté vacío). */
+            if (opts.modoMayoreo || opts.preferirFilasOpts) return opts.filas || [];
             var st = ObebeAdminData.getEstado ? ObebeAdminData.getEstado() : {};
             return (st.filas && st.filas.length) ? st.filas : (opts.filas || []);
         }

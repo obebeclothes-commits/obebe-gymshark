@@ -549,6 +549,13 @@
         }
         var carrito = [];
         var filtroCliente = opts.filtroClienteInicial || '';
+
+        /* Nombre del cliente dueño del pedido (OBEBE ve pedidos de varios clientes). */
+        function nombreClienteDePedido(pedidoId) {
+            var ped = (ObebeMayoreoPedidosStore.listarTodos() || []).find(function (x) { return x.id === pedidoId; });
+            var n = ped && String(ped.clienteNombre || ped.clienteKey || '').trim();
+            return n || clienteNombre;
+        }
         var modoCatalogo = 'todos';
         var generoCatalogo = 'todos';
         var editingPedidoId = null;
@@ -819,7 +826,7 @@
                         (filtroCliente === (c.id || '') ? ' selected' : '') + '>' + esc(c.nombre) + '</option>';
                 }).join('');
             var list = ObebeMayoreoPedidosStore.listarTodos(filtroCliente || null);
-            return '<div class="admin-panel"><div class="admin-panel-head"><h3>Pedidos mayoreo</h3>' +
+            return '<div class="admin-panel"><div class="admin-panel-head"><h3>Selecciona al cliente de mayoreo</h3>' +
                 '<select id="adminPedFiltroCliente" class="admin-venta-pago-select">' + optsCli + '</select></div>' +
                 '<div id="adminPedListaObebe">' + detalleListaPedidos(list, true) + '</div></div>';
         }
@@ -1792,7 +1799,7 @@
                     var pidRe = reabrir.getAttribute('data-pedido-id');
                     ObebeAdminDialog.confirm({
                         title: '¿Modificar respuesta?',
-                        message: 'Podrás cambiar disponibilidad y comentarios. El inventario de NATY se ajustará al volver a enviar.',
+                        message: 'Podrás cambiar disponibilidad y comentarios. El inventario de ' + nombreClienteDePedido(pidRe) + ' se ajustará al volver a enviar.',
                         confirmText: 'Modificar',
                         cancelText: 'Cancelar',
                         variant: 'warn',
@@ -1838,7 +1845,7 @@
                                     message: (rV.soloLocal
                                         ? 'Guardado en este navegador (' + n + ' línea(s)).'
                                         : n + ' línea(s) en Ventas con fecha ' + fechaVenta + '.') +
-                                        ' El stock ya está en el inventario de Naty (sincronizado).',
+                                        ' El stock ya está en el inventario de ' + nombreClienteDePedido(pidVenta) + ' (sincronizado).',
                                     confirmText: 'Listo'
                                 }).then(function () { actualizarVistaPedidos(); });
                             });
@@ -1851,7 +1858,7 @@
                     var pidConf = conf.getAttribute('data-pedido-id');
                     ObebeAdminDialog.confirm({
                         title: '¿Enviar respuesta al cliente?',
-                        message: clienteNombre + ' verá disponibilidad y comentarios por artículo.',
+                        message: nombreClienteDePedido(pidConf) + ' verá disponibilidad y comentarios por artículo.',
                         confirmText: 'Enviar respuesta',
                         cancelText: 'Volver',
                         variant: 'warn'
@@ -1868,7 +1875,7 @@
                             }
                             filasInv = (ObebeAdminData.getEstado().filas || filasInv);
                             if (opts.onInventarioActualizado) opts.onInventarioActualizado();
-                            var msgOk = clienteNombre + ' verá qué hay y qué no.';
+                            var msgOk = nombreClienteDePedido(pidConf) + ' verá qué hay y qué no.';
                             if (res.stockObebe && res.stockObebe.count > 0) {
                                 msgOk += ' Stock Obebe descontado.';
                             }

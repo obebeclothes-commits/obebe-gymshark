@@ -48,22 +48,26 @@
             '</div>' +
             '<form id="adminVrModalForm" class="admin-vr-modal-body">' +
             '<div class="admin-field-row">' +
-            field('vrFecha', 'Fecha', 'text', 'dd/mm/aaaa') +
-            field('vrRef', 'Ref', 'text', 'No. de imagen') +
+            field('vrFecha', 'Fecha', 'date') +
+            '<div class="admin-field"><label for="vrRef">Ref (buscar artículo)</label>' +
+            '<input id="vrRef" type="text" autocomplete="off" list="vrRefList" placeholder="Buscar ref o nombre…">' +
+            '<datalist id="vrRefList"></datalist></div>' +
             field('vrNombre', 'Artículo', 'text') +
             field('vrTipo', 'Tipo', 'text') +
             field('vrPrecio', 'Precio', 'text') +
             '</div>' +
             '<div class="admin-field-row">' +
-            field('vrTalla', 'Talla', 'text') +
-            field('vrColor', 'Color', 'text') +
-            field('vrSegmento', 'Cat.', 'text') +
-            field('vrCliente', 'Cliente', 'text') +
+            '<div class="admin-field"><label>Talla</label><div id="vrTallaSlot"></div></div>' +
+            '<div class="admin-field"><label>Color</label><div id="vrColorSlot"></div></div>' +
+            '<div class="admin-field"><label for="vrSegmento">Cat.</label><div id="vrSegmentoSlot"></div></div>' +
+            '<div class="admin-field"><label for="vrCliente">Cliente</label>' +
+            '<input id="vrCliente" type="text" autocomplete="off" list="vrClientesList" placeholder="Elegir o escribir…">' +
+            '<datalist id="vrClientesList"></datalist></div>' +
             '</div>' +
             '<div class="admin-field-row">' +
-            field('vrVendedor', 'Vendedor', 'text') +
-            field('vrCuenta', 'Quien tiene el dinero', 'text') +
-            field('vrRed', 'Red social', 'text') +
+            '<div class="admin-field"><label for="vrVendedor">Vendedor</label><div id="vrVendedorSlot"></div></div>' +
+            '<div class="admin-field"><label for="vrCuenta">Quien tiene el dinero</label><div id="vrCuentaSlot"></div></div>' +
+            '<div class="admin-field"><label>Red social</label><div id="vrRedSlot"></div></div>' +
             field('vrTel', 'Teléfono', 'text') +
             '</div>' +
             field('vrLink', 'Link', 'text') +
@@ -85,9 +89,11 @@
             });
         });
         document.getElementById('adminVrModalForm').addEventListener('submit', onSubmitModal);
-        ['vrNombre', 'vrTalla', 'vrColor'].forEach(function (id) {
+        ['vrNombre', 'vrTallaSlot', 'vrColorSlot'].forEach(function (id) {
             var el = document.getElementById(id);
-            if (el) el.addEventListener('input', sincronizarRefDesdeArticulo);
+            if (!el) return;
+            el.addEventListener('input', sincronizarRefDesdeArticulo);
+            el.addEventListener('change', sincronizarRefDesdeArticulo);
         });
         var refInput = document.getElementById('vrRef');
         if (refInput) refInput.addEventListener('change', aplicarArticuloDesdeRef);
@@ -109,6 +115,186 @@
     var modalMode = 'edit';
     var modalVentaId = 0;
     var modalSnapshot = '';
+    var origModal = {};
+
+    var METODOS_PAGO_MAYOREO = ['Efectivo', 'Transferencia', 'Tarjeta crédito'];
+    var CUENTAS_VENTA = ['Ugo', 'Daniel', 'Fer', 'Tarjeta crédito'];
+    var EQUIPO_VENTA = ['Ugo', 'Daniel', 'Fer'];
+
+    function normTxt(s) {
+        return String(s == null ? '' : s).trim().toLowerCase();
+    }
+
+    function camposUi() {
+        return global.ObebeAdminCamposUi || null;
+    }
+
+    function filasInvModal() {
+        try {
+            return (ObebeAdminData.getEstado().filas || []);
+        } catch (e) {
+            return [];
+        }
+    }
+
+    /** Conserva mayúsculas/minúsculas originales si el valor elegido es el mismo. */
+    function conservarForma(nuevo, original) {
+        nuevo = String(nuevo == null ? '' : nuevo).trim();
+        var o = String(original == null ? '' : original).trim();
+        if (o && normTxt(nuevo) === normTxt(o)) return o;
+        return nuevo;
+    }
+
+    function fechaRawAIso(raw) {
+        var t = String(raw || '').trim();
+        if (!t) return '';
+        var iso = '';
+        if (ObebeAdminData.parseFechaVenta) {
+            try { iso = ObebeAdminData.parseFechaVenta(t) || ''; } catch (e) { iso = ''; }
+        }
+        if (!iso) {
+            var m = t.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+            if (m) {
+                var a = parseInt(m[3], 10);
+                if (a < 100) a += 2000;
+                iso = a + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+            }
+        }
+        return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : '';
+    }
+
+    function isoAFechaRaw(iso) {
+        var p = String(iso || '').split('-');
+        if (p.length !== 3 || !p[0] || !p[1] || !p[2]) return '';
+        return p[2] + '/' + p[1] + '/' + p[0];
+    }
+
+    function opcionesListaHtml(lista, actual) {
+        var act = String(actual == null ? '' : actual).trim();
+        var html = '<option value="">— Elegir —</option>';
+        var hay = false;
+        lista.forEach(function (n) {
+            var sel = act && normTxt(n) === normTxt(act);
+            if (sel) hay = true;
+            html += '<option value="' + esc(n) + '"' + (sel ? ' selected' : '') + '>' + esc(n) + '</option>';
+        });
+        if (act && !hay) html += '<option value="' + esc(act) + '" selected>' + esc(act) + '</option>';
+        return html;
+    }
+
+    function pintarSlotTalla(valor) {
+        var slot = document.getElementById('vrTallaSlot');
+        var ui = camposUi();
+        if (!slot) return;
+        if (!ui) { slot.innerHTML = '<input id="vrTallaTxt" type="text" value="' + esc(valor) + '">'; return; }
+        slot.innerHTML = ui.htmlSelectConOtro({
+            lista: ui.listaTallasCatalogo(), valor: valor,
+            selectClass: 'vr-talla-sel', otroClass: 'vr-talla-otro', otroPlaceholder: 'Otra talla…'
+        });
+        ui.bindSelectOtros(slot);
+    }
+
+    function pintarSlotColor(valor) {
+        var slot = document.getElementById('vrColorSlot');
+        var ui = camposUi();
+        if (!slot) return;
+        if (!ui) { slot.innerHTML = '<input id="vrColorTxt" type="text" value="' + esc(valor) + '">'; return; }
+        slot.innerHTML = ui.htmlSelectConOtro({
+            lista: ui.listaColoresCatalogo(filasInvModal()), valor: valor,
+            selectClass: 'vr-color-sel', otroClass: 'vr-color-otro', otroPlaceholder: 'Otro color…'
+        });
+        ui.bindSelectOtros(slot);
+    }
+
+    function pintarSlotRed(valor) {
+        var slot = document.getElementById('vrRedSlot');
+        var ui = camposUi();
+        if (!slot) return;
+        if (!ui) { slot.innerHTML = '<input id="vrRedTxt" type="text" value="' + esc(valor) + '">'; return; }
+        slot.innerHTML = ui.htmlRedSocialField('vr-red-sel', 'vr-red-otro', valor);
+        ui.bindSelectOtros(slot);
+    }
+
+    function pintarSlotSegmento(valor) {
+        var slot = document.getElementById('vrSegmentoSlot');
+        if (!slot) return;
+        slot.innerHTML = '<select id="vrSegmento" class="admin-venta-pago-select">' +
+            opcionesListaHtml(['Hombre', 'Mujer'], valor) + '</select>';
+    }
+
+    function nombreVendedorFijo() {
+        return String((opts.edicionMayoreo && opts.edicionMayoreo.vendedor) || 'NATY');
+    }
+
+    function pintarSlotVendedor(valor) {
+        var slot = document.getElementById('vrVendedorSlot');
+        if (!slot) return;
+        if (opts.edicionMayoreo) {
+            slot.innerHTML = '<input id="vrVendedor" type="text" value="' + esc(nombreVendedorFijo()) + '" readonly ' +
+                'title="El vendedor no se puede modificar">';
+            return;
+        }
+        slot.innerHTML = '<select id="vrVendedor" class="admin-venta-pago-select">' +
+            opcionesListaHtml(EQUIPO_VENTA, valor) + '</select>';
+    }
+
+    function pintarSlotCuenta(valor) {
+        var slot = document.getElementById('vrCuentaSlot');
+        if (!slot) return;
+        var lista = opts.edicionMayoreo ? METODOS_PAGO_MAYOREO : CUENTAS_VENTA;
+        slot.innerHTML = '<select id="vrCuenta" class="admin-venta-pago-select">' +
+            opcionesListaHtml(lista, valor) + '</select>';
+    }
+
+    function leerSlotOtro(slotId, selClase, otroClase, idFallback) {
+        var slot = document.getElementById(slotId);
+        var ui = camposUi();
+        if (!slot) return '';
+        var fb = document.getElementById(idFallback);
+        if (fb) return fb.value.trim();
+        var sel = slot.querySelector('.' + selClase);
+        var otro = slot.querySelector('.' + otroClase);
+        return ui ? ui.leerSelectOtro(sel, otro) : '';
+    }
+
+    function nombresClientesModal() {
+        var mapa = {};
+        function poner(n) {
+            var t = String(n || '').trim();
+            if (t) mapa[normTxt(t)] = t;
+        }
+        try {
+            if (opts.edicionMayoreo && opts.edicionMayoreo.clientesNombres) {
+                (opts.edicionMayoreo.clientesNombres() || []).forEach(poner);
+            } else {
+                (ObebeAdminData.getEstado().ventas || []).forEach(function (v) { poner(v && v.cliente); });
+            }
+        } catch (e) { /* ignore */ }
+        return Object.keys(mapa).map(function (k) { return mapa[k]; })
+            .sort(function (a, b) { return a.localeCompare(b, 'es'); });
+    }
+
+    function llenarListasModal() {
+        var dlC = document.getElementById('vrClientesList');
+        if (dlC) {
+            dlC.innerHTML = nombresClientesModal().map(function (n) {
+                return '<option value="' + esc(n) + '"></option>';
+            }).join('');
+        }
+        var dlR = document.getElementById('vrRefList');
+        if (dlR) {
+            var vistos = {};
+            var html = '';
+            filasInvModal().forEach(function (f) {
+                var r = parseInt(f && f.ref, 10);
+                if (!r || vistos[r]) return;
+                vistos[r] = true;
+                html += '<option value="' + r + '">' + esc(r + ' · ' + (f.nombre || '') + ' · ' +
+                    (f.color || '')) + '</option>';
+            });
+            dlR.innerHTML = html;
+        }
+    }
 
     function openModal(mode, venta) {
         ensureModalRoot();
@@ -132,18 +318,21 @@
             var d0 = new Date();
             c.fechaRaw = ('0' + d0.getDate()).slice(-2) + '/' + ('0' + (d0.getMonth() + 1)).slice(-2) + '/' + d0.getFullYear();
         }
-        setVal('vrFecha', c.fechaRaw);
+        origModal = { talla: c.talla, color: c.color, segmento: c.segmento, red: c.redSocial,
+            cuenta: c.cuenta, vendedor: c.vendedor, fechaRaw: c.fechaRaw };
+        llenarListasModal();
+        setVal('vrFecha', fechaRawAIso(c.fechaRaw));
         setVal('vrNombre', c.nombre);
         setVal('vrRef', venta ? (ObebeAdminData.refParaArticulo(venta) || '') : '');
         setVal('vrTipo', c.tipo);
         setVal('vrPrecio', c.precio);
-        setVal('vrTalla', c.talla);
-        setVal('vrColor', c.color);
-        setVal('vrSegmento', c.segmento);
+        pintarSlotTalla(c.talla);
+        pintarSlotColor(c.color);
+        pintarSlotSegmento(c.segmento);
         setVal('vrCliente', c.cliente);
-        setVal('vrVendedor', c.vendedor);
-        setVal('vrCuenta', c.cuenta);
-        setVal('vrRed', c.redSocial);
+        pintarSlotVendedor(c.vendedor);
+        pintarSlotCuenta(c.cuenta);
+        pintarSlotRed(c.redSocial);
         setVal('vrLink', c.link);
         setVal('vrTel', c.telefono);
         var chk = document.getElementById('adminVrAjustarStock');
@@ -215,8 +404,8 @@
         if (document.activeElement && document.activeElement.id === 'vrRef') return;
         var ref = ObebeAdminData.refParaArticulo({
             nombre: getVal('vrNombre'),
-            talla: getVal('vrTalla'),
-            color: getVal('vrColor')
+            talla: leerSlotOtro('vrTallaSlot', 'vr-talla-sel', 'vr-talla-otro', 'vrTallaTxt'),
+            color: leerSlotOtro('vrColorSlot', 'vr-color-sel', 'vr-color-otro', 'vrColorTxt')
         });
         setVal('vrRef', ref || '');
     }
@@ -231,11 +420,11 @@
         if (filas.length !== 1) return;
         var f = filas[0];
         setVal('vrNombre', f.nombre || '');
-        setVal('vrTalla', f.talla || '');
-        setVal('vrColor', f.color || '');
+        pintarSlotTalla(f.talla || '');
+        pintarSlotColor(f.color || '');
         setVal('vrTipo', f.tipo || '');
         setVal('vrPrecio', f.precio != null ? f.precio : '');
-        setVal('vrSegmento', f.segmento || '');
+        pintarSlotSegmento(f.segmento || '');
     }
 
     function leerCamposModal() {
@@ -244,18 +433,25 @@
         if (ObebeAdminData && ObebeAdminData.linkConMetaRef) {
             link = ObebeAdminData.linkConMetaRef(link, ref);
         }
+        var iso = getVal('vrFecha').trim();
+        var fechaRaw = iso;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+            fechaRaw = (origModal.fechaRaw && fechaRawAIso(origModal.fechaRaw) === iso)
+                ? origModal.fechaRaw
+                : isoAFechaRaw(iso);
+        }
         return {
-            fechaRaw: getVal('vrFecha').trim(),
+            fechaRaw: fechaRaw,
             nombre: getVal('vrNombre').trim(),
             tipo: getVal('vrTipo').trim(),
             precio: getVal('vrPrecio').trim(),
-            talla: getVal('vrTalla').trim(),
-            color: getVal('vrColor').trim(),
-            segmento: getVal('vrSegmento').trim(),
+            talla: conservarForma(leerSlotOtro('vrTallaSlot', 'vr-talla-sel', 'vr-talla-otro', 'vrTallaTxt'), origModal.talla),
+            color: conservarForma(leerSlotOtro('vrColorSlot', 'vr-color-sel', 'vr-color-otro', 'vrColorTxt'), origModal.color),
+            segmento: conservarForma(getVal('vrSegmento'), origModal.segmento),
             cliente: getVal('vrCliente').trim(),
-            vendedor: getVal('vrVendedor').trim(),
+            vendedor: opts.edicionMayoreo ? nombreVendedorFijo() : getVal('vrVendedor').trim(),
             cuenta: getVal('vrCuenta').trim(),
-            redSocial: getVal('vrRed').trim(),
+            redSocial: conservarForma(leerSlotOtro('vrRedSlot', 'vr-red-sel', 'vr-red-otro', 'vrRedTxt'), origModal.red),
             link: link,
             telefono: getVal('vrTel').trim(),
             ref: ref > 0 ? ref : 0
@@ -331,6 +527,11 @@
     }
 
     function barraSeleccion(editable) {
+        if (opts.barraSlotId) return '';
+        return barraSeleccionHtml(editable);
+    }
+
+    function barraSeleccionHtml(editable) {
         if (!editable || !opts.seleccionAlEditar) return '';
         if (!modoSeleccion) {
             if (opts.editarEnBuscador) return '';
@@ -630,7 +831,7 @@
         seleccionVentas[id] = !!cb.checked;
         var tr = cb.closest('tbody tr');
         if (tr) tr.classList.toggle('admin-vr-row-sel', !!cb.checked);
-        var btn = root && root.querySelector('#adminVrBorrarSel');
+        var btn = (root && root.querySelector('#adminVrBorrarSel')) || document.getElementById('adminVrBorrarSel');
         var n = idsSeleccionados().length;
         if (btn) {
             btn.disabled = !n;
@@ -660,11 +861,23 @@
         function syncEditarBuscador() {
             if (!opts.editarEnBuscador) return;
             var ext = document.getElementById('adminVrModoEditar');
-            if (ext) ext.hidden = !!modoSeleccion;
+            if (ext) ext.hidden = !!modoSeleccion || !editable;
+        }
+
+        function pintarBarraSlot() {
+            if (!opts.barraSlotId) return;
+            var slot = document.getElementById(opts.barraSlotId);
+            if (!slot) return;
+            slot.innerHTML = barraSeleccionHtml(editable);
+            if (!slot._vrBound) {
+                slot._vrBound = true;
+                slot.addEventListener('click', onTableClick);
+            }
         }
 
         function pintar(lista) {
             el.innerHTML = tablaHtml(lista, editable);
+            pintarBarraSlot();
             syncEditarBuscador();
         }
 

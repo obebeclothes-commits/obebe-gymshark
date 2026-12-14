@@ -681,7 +681,6 @@
         optsMount = opts;
         container.innerHTML =
             '<div class="admin-panel admin-sucursales-panel">' +
-            '<div class="admin-panel-head"><h3>Sucursales</h3></div>' +
             '<div id="adminSucursalesTabs" class="admin-suc-tabs"></div>' +
             '<div class="admin-suc-toolbar">' +
             '<button type="button" class="admin-btn admin-btn-primary admin-suc-agregar" id="adminSucAgregar">Agregar desde inventario</button></div>' +

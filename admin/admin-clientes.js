@@ -76,7 +76,7 @@
             '<input id="adminCliNombre" type="text" autocomplete="off" required></div>' +
             '<div class="admin-field-row">' +
             '<div class="admin-field"><label for="adminCliTel">Teléfono</label><input id="adminCliTel" type="text" autocomplete="off"></div>' +
-            '<div class="admin-field"><label for="adminCliRed">Red social</label><input id="adminCliRed" type="text" autocomplete="off"></div>' +
+            '<div class="admin-field"><label for="adminCliRed">Red social</label><div id="adminCliRedSlot"></div></div>' +
             '</div>' +
             '<div class="admin-field"><label for="adminCliLink">Link</label><input id="adminCliLink" type="text" autocomplete="off"></div>' +
             '<p id="adminCliModalError" class="admin-vr-modal-error" role="alert"></p>' +
@@ -93,6 +93,15 @@
 
     var editId = null;
 
+    function leerRedCliente() {
+        var slot = document.getElementById('adminCliRedSlot');
+        if (!slot) return '';
+        var txt = document.getElementById('adminCliRedTxt');
+        if (txt) return txt.value.trim();
+        var ui = window.ObebeAdminCamposUi;
+        return ui ? ui.leerRedSocial(slot.querySelector('.adm-cli-red-sel'), slot.querySelector('.adm-cli-red-otro')) : '';
+    }
+
     function cerrarModal() {
         editId = null;
         var root = document.getElementById('adminClienteModalRoot');
@@ -108,7 +117,14 @@
         document.getElementById('adminCliNombre').value = cliente.nombre || '';
         document.getElementById('adminCliTel').value = cliente.telefono || '';
         document.getElementById('adminCliLink').value = cliente.link || '';
-        document.getElementById('adminCliRed').value = cliente.redPrincipal || '';
+        var ui = window.ObebeAdminCamposUi;
+        var slotRed = document.getElementById('adminCliRedSlot');
+        if (ui) {
+            slotRed.innerHTML = ui.htmlRedSocialField('adm-cli-red-sel', 'adm-cli-red-otro', cliente.redPrincipal || '');
+            ui.bindSelectOtros(slotRed);
+        } else {
+            slotRed.innerHTML = '<input id="adminCliRedTxt" type="text" value="' + String(cliente.redPrincipal || '').replace(/"/g, '&quot;') + '">';
+        }
         document.getElementById('adminCliModalError').textContent = '';
         var root = document.getElementById('adminClienteModalRoot');
         root.classList.remove('admin-hidden');
@@ -124,7 +140,7 @@
             nombre: document.getElementById('adminCliNombre').value.trim(),
             telefono: document.getElementById('adminCliTel').value.trim(),
             link: document.getElementById('adminCliLink').value.trim(),
-            redPrincipal: document.getElementById('adminCliRed').value.trim()
+            redPrincipal: leerRedCliente()
         };
         var guardarP = opts.persistirCliente
             ? Promise.resolve(opts.persistirCliente(editId, campos))
@@ -267,6 +283,8 @@
         ObebeAdminVentasRegistro.renderInto(tabla, ventas, {
             editable: editable,
             seleccionAlEditar: true,
+            editarEnBuscador: true,
+            barraSlotId: 'adminCliBarraSlot',
             editarALaIzquierda: true,
             limite: 500,
             resetSeleccion: true,
@@ -304,7 +322,9 @@
             '<div class="admin-panel"><div class="admin-panel-head admin-panel-head--ventas-reg admin-cli-detalle-head">' +
             '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm admin-cli-volver">Volver</button>' +
             '<h3 id="adminClienteDetalleNombre">Cliente</h3></div>' +
-            '<p id="adminClienteDetalleMeta" class="admin-cli-detalle-meta"></p>' +
+            '<div class="admin-cli-detalle-meta-row"><p id="adminClienteDetalleMeta" class="admin-cli-detalle-meta"></p>' +
+            '<div class="admin-cli-detalle-acciones"><button type="button" class="admin-btn admin-btn-primary admin-vr-edit-buscador" id="adminVrModoEditar" hidden>Selección multiple</button>' +
+            '<span id="adminCliBarraSlot"></span></div></div>' +
             '<div id="adminClienteVentasTable"></div></div></div>';
 
         pintarKpis(clientesCache);

@@ -41,7 +41,8 @@
             label: 'Mayoreo',
             children: [
                 { id: 'mayoreo', label: 'Mayoreo', live: true },
-                { id: 'pedidos_mayoreo', label: 'Pedidos mayoreo', live: true }
+                { id: 'pedidos_mayoreo', label: 'Pedidos mayoreo', live: true },
+                { id: 'usuarios_mayoreo', label: 'Usuarios', live: true }
             ]
         }
     ];
@@ -536,7 +537,7 @@
         );
     }
 
-    function panelVentasDashboardKpis(sv) {
+    function panelVentasDashboardKpis(sv, titulo) {
         if (!sv) sv = { hoy: {}, semana: {}, mes: {} };
         var errV = null;
         if (datosCache && datosCache.errorVentas != null && ObebeAdminData.errorVentasParaUi) {
@@ -547,7 +548,7 @@
         var aviso = errV
             ? '<p class="admin-ventas-aviso">' + esc(errV) + '</p>' : '';
         return '<div class="admin-panel admin-panel-ventas admin-panel-ventas--focus">' +
-            '<div class="admin-panel-head"><h3>Ventas</h3></div>' +
+            '<div class="admin-panel-head"><h3>' + esc(titulo || 'Ventas') + '</h3></div>' +
             '<div class="admin-panel-ventas-body">' + aviso +
             '<div class="admin-kpi-grid admin-kpi-grid--ventas-focus">' +
             kpiDestacado('Hoy', ObebeAdminData.formatoMoney(sv.hoy.monto || 0),
@@ -560,7 +561,7 @@
     }
 
     function panelVentasDashboard(sv, ventas) {
-        return panelVentasDashboardKpis(sv) + graficoBarrasVentasPorMes(ventas || []);
+        return panelVentasDashboardKpis(sv, 'General') + graficoBarrasVentasPorMes(ventas || []);
     }
 
     function kpiDestacado(label, value, hint) {
@@ -579,14 +580,38 @@
         return ObebeAdminMayoreoVentas.ventasMayoreoLineasRetail(clienteMayoreoKey(), filasInv);
     }
 
+    function clientesMayoreoConRegistrados(lista) {
+        var out = (lista || []).slice();
+        try {
+            var reg = (window.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.clientesRegistrados)
+                ? ObebeAdminMayoreoCloud.clientesRegistrados() : [];
+            reg.forEach(function (c) {
+                if (!out.some(function (x) { return String(x.id || '').toLowerCase() === c.clave; })) {
+                    out.push({ id: c.clave, nombre: c.nombre });
+                }
+            });
+        } catch (e) { /* ignore */ }
+        return out;
+    }
+
+    function nombreVendedorMayoreo() {
+        return (userActual && (userActual.nombre || userActual.usuario)) || 'NATY';
+    }
+
     function opcionesEdicionVentasMayoreo() {
         var key = clienteMayoreoKey();
         return {
+            vendedor: nombreVendedorMayoreo(),
             guardarEdicion: function (venta, campos) {
                 return ObebeAdminMayoreoVentas.guardarEdicionVentaMayoreoRetail(key, venta, campos);
             },
             eliminarLinea: function (venta) {
                 return ObebeAdminMayoreoVentas.eliminarLineaVentaMayoreoRetail(key, venta);
+            },
+            clientesNombres: function () {
+                return ObebeAdminMayoreoVentas.clientesPerfilDesdeMayoreo
+                    ? ObebeAdminMayoreoVentas.clientesPerfilDesdeMayoreo(key).map(function (c) { return c.nombre; })
+                    : [];
             }
         };
     }
@@ -598,7 +623,7 @@
         return {
             filas: [],
             clientes: clientesRank,
-            vendedor: (userActual && userActual.nombre) ? userActual.nombre : 'NATY',
+            vendedor: nombreVendedorMayoreo(),
             mayoreo: {
                 clienteKey: key,
                 clientes: clientesRank,
@@ -752,6 +777,7 @@
     /* Una sola vez: quita el artículo 246 del inventario de NATY (solicitado). */
     function quitarRef246Naty(key, filasInvX) {
         var KEY_246 = 'obebe_naty_borrar_ref246_20261212';
+        if (String(key || '').trim().toLowerCase() !== 'naty') return;
         try {
             if (localStorage.getItem(KEY_246)) return;
             if (!(filasInvX || []).length || !window.ObebeMayoreoStore ||
@@ -1223,7 +1249,7 @@
         if (elContent) elContent.setAttribute('data-admin-modulo', id);
         if (!datosCache && id !== 'ventas_mayoreo' && id !== 'registrar_venta_mayoreo' &&
             id !== 'dashboard_mayoreo' && id !== 'mayoreo' &&
-            id !== 'clientes_mayoreo' && id !== 'pedidos_mayoreo' &&
+            id !== 'clientes_mayoreo' && id !== 'pedidos_mayoreo' && id !== 'usuarios_mayoreo' &&
             id !== 'compras' && id !== 'cotizador' && id !== 'apartados') {
             elContent.innerHTML = '<div class="admin-loading">Cargando…</div>';
             cargarDatos(false).then(function () { renderModulo(id); }).catch(function (err) {
@@ -1233,7 +1259,7 @@
         }
         if (!datosCache && (id === 'mayoreo' || id === 'ventas_mayoreo' || id === 'registrar_venta_mayoreo' ||
             id === 'dashboard_mayoreo' || id === 'clientes_mayoreo' ||
-            id === 'pedidos_mayoreo')) {
+            id === 'pedidos_mayoreo' || id === 'usuarios_mayoreo')) {
             datosCache = { filas: [], lineasMayoreo: [], errorMayoreo: null };
         }
         switch (id) {
@@ -1401,9 +1427,8 @@
                     var dmPed = datosMayoreoParaVista();
                     ObebeAdminMayoreoPedidos.mount(elContent, {
                         modoObebe: true,
-                        filtroClienteInicial: 'naty',
                         filasInv: datosCache.filas || [],
-                        clientesMayoreo: dmPed.clientesMayoreo || [],
+                        clientesMayoreo: clientesMayoreoConRegistrados(dmPed.clientesMayoreo || []),
                         onInventarioActualizado: function () {
                             var st = ObebeAdminData.getEstado();
                             datosCache.filas = st.filas || datosCache.filas;
@@ -1417,6 +1442,15 @@
                             });
                         }
                     });
+                }
+                break;
+            case 'usuarios_mayoreo':
+                if (ObebeAdminAuth.esMayoreoCliente(userActual)) {
+                    elContent.innerHTML = '<p>Módulo no encontrado</p>';
+                } else if (window.ObebeAdminMayoreoUsuarios) {
+                    ObebeAdminMayoreoUsuarios.mount(elContent);
+                } else {
+                    elContent.innerHTML = '<p class="admin-msg admin-msg-error">Falta admin-mayoreo-usuarios.js</p>';
                 }
                 break;
             case 'compras':
@@ -1444,7 +1478,14 @@
         }
     }
 
+    /** Los arreglos históricos de NATY no deben correr en la sesión de otro cliente de mayoreo. */
+    function mantenimientoEsDeOtroClienteMayoreo() {
+        return !!(userActual && ObebeAdminAuth.esMayoreoCliente(userActual) &&
+            String(userActual.clienteMayoreo || 'naty').trim().toLowerCase() !== 'naty');
+    }
+
     function mantenimientoMayoreoLocal() {
+        if (mantenimientoEsDeOtroClienteMayoreo()) return;
         try {
             if (window.ObebeMayoreoPedidosStore) {
                 var reparoHecho = false;
@@ -1561,9 +1602,15 @@
         }
         actualizarMarcaPanel(user);
         renderNav();
-        var pullInicial = (window.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.pullMayoreoNatyDesdeNube)
-            ? ObebeAdminMayoreoCloud.pullMayoreoNatyDesdeNube()
-            : Promise.resolve({ ok: false });
+        var esAdminObebe = !ObebeAdminAuth.esMayoreoCliente(user);
+        var regProm = (esAdminObebe && window.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.refrescarClientesRegistrados)
+            ? ObebeAdminMayoreoCloud.refrescarClientesRegistrados().catch(function () { return []; })
+            : Promise.resolve([]);
+        var pullInicial = regProm.then(function () {
+            return (window.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.pullMayoreoNatyDesdeNube)
+                ? ObebeAdminMayoreoCloud.pullMayoreoNatyDesdeNube()
+                : { ok: false };
+        });
         pullInicial.finally(function () {
             iniciarAppTrasLogin(user);
         });

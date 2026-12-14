@@ -1246,6 +1246,332 @@ const MODULO_BLOB_KEYS = new Set([
   "mayoreo_naty",
 ]);
 
+/** Módulo de un cliente de mayoreo: mayoreo_<clave> (un blob aislado por cliente). */
+const MAYOREO_SLUG_RE = /^[a-z0-9]{2,24}$/;
+
+function mayoreoSlugDeModulo(moduleKey: string): string | null {
+  const m = /^mayoreo_([a-z0-9]{2,24})$/.exec(moduleKey);
+  return m ? m[1] : null;
+}
+
+/**
+ * Autoriza el acceso a un blob de módulo:
+ *  - mayoreo_cliente: solo su propio mayoreo_<su clave>.
+ *  - admin: cualquier módulo fijo y mayoreo_<clave> de un cliente registrado.
+ */
+async function autorizarModuloBlob(
+  session: AuthOk,
+  moduleKey: string,
+): Promise<string | null> {
+  const slug = mayoreoSlugDeModulo(moduleKey);
+  if (session.profile.role === "mayoreo_cliente") {
+    const propio = norm(session.profile.cliente_mayoreo);
+    if (!slug || !propio || slug !== propio) return "No autorizado para este módulo";
+    return null;
+  }
+  if (!slug) return MODULO_BLOB_KEYS.has(moduleKey) ? null : "moduleKey no permitido.";
+  if (slug === "naty") return null;
+  const sb = adminClient();
+  const { data, error } = await sb
+    .from("admin_profiles")
+    .select("user_id")
+    .eq("role", "mayoreo_cliente")
+    .eq("cliente_mayoreo", slug)
+    .limit(1);
+  if (error) throw error;
+  if (!data || !data.length) return "Cliente de mayoreo no registrado.";
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Usuarios de mayoreo (solo admin)
+// ---------------------------------------------------------------------------
+
+const CLAVES_RESERVADAS = new Set([
+  "admin", "obebe", "todos", "todas", "all", "mayoreo", "apartado", "apartados",
+  "null", "undefined", "root", "system", "sistema", "tienda", "cliente", "clientes",
+]);
+
+function slugCliente(texto: unknown): string {
+  return String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function nombreMayoreoValido(texto: unknown): string | null {
+  const t = String(texto ?? "").replace(/\s+/g, " ").trim();
+  if (t.length < 2 || t.length > 40) return null;
+  if (/[<>"`\\\u0000-\u001f]/.test(t)) return null;
+  return t;
+}
+
+function emailValido(texto: unknown): string | null {
+  const t = String(texto ?? "").trim().toLowerCase();
+  if (t.length < 6 || t.length > 120) return null;
+  if (!/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']{2,}$/.test(t)) return null;
+  return t;
+}
+
+function passwordMayoreoError(texto: unknown): string | null {
+  const p = String(texto ?? "");
+  if (p.length < 10) return "La contraseña debe tener al menos 10 caracteres.";
+  if (p.length > 72) return "La contraseña no puede pasar de 72 caracteres.";
+  if (!/[A-Za-z]/.test(p) || !/[0-9]/.test(p)) {
+    return "La contraseña debe incluir letras y números.";
+  }
+  return null;
+}
+
+/** Reautentica al admin que ejecuta una acción sensible (verifica su contraseña actual). */
+async function verificarPasswordAdmin(session: AuthOk, password: unknown): Promise<boolean> {
+  const pass = String(password ?? "");
+  if (!pass) return false;
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const anon = Deno.env.get("SUPABASE_ANON_KEY") || "";
+  if (!anon) return false;
+  const cli = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data, error } = await cli.auth.signInWithPassword({ email: session.email, password: pass });
+  if (error || !data?.user || data.user.id !== session.userId) return false;
+  return true;
+}
+
+/**
+ * Copia recuperable de la contraseña inicial/actual de cada usuario de mayoreo.
+ * Cifrada con AES-GCM (clave derivada de la service_role, nunca sale de la función)
+ * y guardada en una tabla sin acceso para anon/authenticated. Solo el admin
+ * (reautenticado) puede pedirla con getMayoreoUserPassword.
+ */
+async function claveBovedaPassword(): Promise<CryptoKey> {
+  const base = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!base) throw new Error("Sin clave de servicio.");
+  const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("obebe-mayoreo-pw-v1:" + base));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+function b64(bytes: Uint8Array): string {
+  let s = "";
+  bytes.forEach((b) => { s += String.fromCharCode(b); });
+  return btoa(s);
+}
+
+function deB64(s: string): Uint8Array {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function cifrarPassword(plano: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    await claveBovedaPassword(),
+    new TextEncoder().encode(plano),
+  );
+  return b64(iv) + "." + b64(new Uint8Array(ct));
+}
+
+async function descifrarPassword(cifrado: string): Promise<string | null> {
+  try {
+    const [ivB, ctB] = String(cifrado || "").split(".");
+    if (!ivB || !ctB) return null;
+    const pt = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: deB64(ivB) },
+      await claveBovedaPassword(),
+      deB64(ctB),
+    );
+    return new TextDecoder().decode(pt);
+  } catch {
+    return null;
+  }
+}
+
+async function guardarPasswordRecuperable(userId: string, password: string): Promise<void> {
+  try {
+    const sb = adminClient();
+    const { error } = await sb.from("admin_mayoreo_credenciales").upsert({
+      user_id: userId,
+      password_cifrada: await cifrarPassword(password),
+      updated_at: new Date().toISOString(),
+    });
+    if (error) console.warn("[admin-api] guardarPasswordRecuperable", error.message);
+  } catch (e) {
+    console.warn("[admin-api] guardarPasswordRecuperable", e instanceof Error ? e.message : e);
+  }
+}
+
+async function getMayoreoUserPassword(body: Record<string, unknown>, session: AuthOk) {
+  if (!(await verificarPasswordAdmin(session, body.adminPassword))) {
+    return { ok: false, error: "Tu contraseña de administrador no es correcta." };
+  }
+  const userId = String(body.userId ?? "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return { ok: false, error: "Usuario inválido." };
+  const sb = adminClient();
+  const perfil = await sb
+    .from("admin_profiles")
+    .select("user_id, email, display_name")
+    .eq("user_id", userId)
+    .eq("role", "mayoreo_cliente")
+    .maybeSingle();
+  if (perfil.error) throw perfil.error;
+  if (!perfil.data) return { ok: false, error: "Usuario de mayoreo no encontrado." };
+  const cred = await sb
+    .from("admin_mayoreo_credenciales")
+    .select("password_cifrada")
+    .eq("user_id", userId)
+    .maybeSingle();
+  let password: string | null = null;
+  if (!cred.error && cred.data?.password_cifrada) {
+    password = await descifrarPassword(String(cred.data.password_cifrada));
+  }
+  console.log("[admin-api] getMayoreoUserPassword", userId, "por", session.email);
+  return {
+    ok: true,
+    password,
+    email: String(perfil.data.email ?? ""),
+    nombre: String(perfil.data.display_name ?? ""),
+  };
+}
+
+function perfilMayoreoApi(p: Record<string, unknown>) {
+  return {
+    userId: String(p.user_id ?? ""),
+    nombre: String(p.display_name ?? ""),
+    clienteKey: String(p.cliente_mayoreo ?? ""),
+    email: String(p.email ?? ""),
+    activo: p.active === true,
+    creadoEn: p.created_at ?? null,
+  };
+}
+
+async function listMayoreoUsers() {
+  const sb = adminClient();
+  const { data, error } = await sb
+    .from("admin_profiles")
+    .select("user_id, email, display_name, cliente_mayoreo, active, created_at")
+    .eq("role", "mayoreo_cliente")
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return { ok: true, usuarios: (data || []).map(perfilMayoreoApi) };
+}
+
+async function createMayoreoUser(body: Record<string, unknown>, session: AuthOk) {
+  if (!(await verificarPasswordAdmin(session, body.adminPassword))) {
+    return { ok: false, error: "Tu contraseña de administrador no es correcta." };
+  }
+  const nombre = nombreMayoreoValido(body.nombre);
+  if (!nombre) {
+    return { ok: false, error: "Nombre inválido (2 a 40 caracteres, sin símbolos < > \" ` \\)." };
+  }
+  const clave = slugCliente(body.clienteKey || nombre);
+  if (!MAYOREO_SLUG_RE.test(clave)) {
+    return { ok: false, error: "La clave del cliente debe tener de 2 a 24 letras o números (sin espacios ni símbolos)." };
+  }
+  if (CLAVES_RESERVADAS.has(clave)) {
+    return { ok: false, error: "Esa clave está reservada; usa otra." };
+  }
+  const email = emailValido(body.email);
+  if (!email) return { ok: false, error: "Correo inválido." };
+  const passErr = passwordMayoreoError(body.password);
+  if (passErr) return { ok: false, error: passErr };
+
+  const sb = adminClient();
+  const dupClave = await sb
+    .from("admin_profiles")
+    .select("user_id")
+    .eq("cliente_mayoreo", clave)
+    .limit(1);
+  if (dupClave.error) throw dupClave.error;
+  if (dupClave.data && dupClave.data.length) {
+    return { ok: false, error: "Ya existe un cliente con esa clave (" + clave + ")." };
+  }
+  const dupMail = await sb.from("admin_profiles").select("user_id").eq("email", email).limit(1);
+  if (dupMail.error) throw dupMail.error;
+  if (dupMail.data && dupMail.data.length) {
+    return { ok: false, error: "Ya existe un usuario con ese correo." };
+  }
+
+  const creado = await sb.auth.admin.createUser({
+    email,
+    password: String(body.password),
+    email_confirm: true,
+    user_metadata: { display_name: nombre, rol: "mayoreo_cliente" },
+  });
+  if (creado.error || !creado.data?.user) {
+    const msg = creado.error?.message || "No se pudo crear el usuario.";
+    if (/already|registered|exists/i.test(msg)) {
+      return { ok: false, error: "Ese correo ya está registrado en el sistema." };
+    }
+    return { ok: false, error: msg };
+  }
+  const uid = creado.data.user.id;
+  const ins = await sb.from("admin_profiles").insert({
+    user_id: uid,
+    email,
+    display_name: nombre,
+    role: "mayoreo_cliente",
+    cliente_mayoreo: clave,
+    active: true,
+  }).select("user_id, email, display_name, cliente_mayoreo, active, created_at").single();
+  if (ins.error) {
+    await sb.auth.admin.deleteUser(uid);
+    const dup = /duplicate|unique/i.test(ins.error.message || "");
+    return {
+      ok: false,
+      error: dup ? "Ya existe un cliente con esa clave o correo." : ins.error.message,
+    };
+  }
+  await guardarPasswordRecuperable(uid, String(body.password));
+  console.log("[admin-api] createMayoreoUser", clave, "por", session.email);
+  return { ok: true, usuario: perfilMayoreoApi(ins.data as Record<string, unknown>) };
+}
+
+async function setMayoreoUserActive(body: Record<string, unknown>, session: AuthOk) {
+  const userId = String(body.userId ?? "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return { ok: false, error: "Usuario inválido." };
+  const activo = body.active === true;
+  if (!activo && !(await verificarPasswordAdmin(session, body.adminPassword))) {
+    return { ok: false, error: "Tu contraseña de administrador no es correcta." };
+  }
+  const sb = adminClient();
+  const { data, error } = await sb
+    .from("admin_profiles")
+    .update({ active: activo, updated_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("role", "mayoreo_cliente")
+    .select("user_id, email, display_name, cliente_mayoreo, active, created_at");
+  if (error) throw error;
+  if (!data || !data.length) return { ok: false, error: "Usuario de mayoreo no encontrado." };
+  console.log("[admin-api] setMayoreoUserActive", userId, activo, "por", session.email);
+  return { ok: true, usuario: perfilMayoreoApi(data[0] as Record<string, unknown>) };
+}
+
+async function resetMayoreoUserPassword(body: Record<string, unknown>, session: AuthOk) {
+  if (!(await verificarPasswordAdmin(session, body.adminPassword))) {
+    return { ok: false, error: "Tu contraseña de administrador no es correcta." };
+  }
+  const userId = String(body.userId ?? "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return { ok: false, error: "Usuario inválido." };
+  const passErr = passwordMayoreoError(body.password);
+  if (passErr) return { ok: false, error: passErr };
+  const sb = adminClient();
+  const perfil = await sb
+    .from("admin_profiles")
+    .select("user_id")
+    .eq("user_id", userId)
+    .eq("role", "mayoreo_cliente")
+    .maybeSingle();
+  if (perfil.error) throw perfil.error;
+  if (!perfil.data) return { ok: false, error: "Usuario de mayoreo no encontrado." };
+  const upd = await sb.auth.admin.updateUserById(userId, { password: String(body.password) });
+  if (upd.error) return { ok: false, error: upd.error.message };
+  await guardarPasswordRecuperable(userId, String(body.password));
+  console.log("[admin-api] resetMayoreoUserPassword", userId, "por", session.email);
+  return { ok: true };
+}
+
 const COTIZADOR_DEFAULTS = {
   factorUsd: 1.085,
   valorDolar: 18.9,
@@ -1277,11 +1603,10 @@ function cotizadorDesdePayload(payload: unknown) {
   };
 }
 
-async function getAdminModuloBlob(body: Record<string, unknown>) {
+async function getAdminModuloBlob(body: Record<string, unknown>, session: AuthOk) {
   const moduleKey = String(body.moduleKey ?? "").trim();
-  if (!MODULO_BLOB_KEYS.has(moduleKey)) {
-    return { ok: false, error: "moduleKey no permitido." };
-  }
+  const denegado = await autorizarModuloBlob(session, moduleKey);
+  if (denegado) return { ok: false, error: denegado };
   const sb = adminClient();
   const { data, error } = await sb
     .from("admin_modulos_blob")
@@ -1297,11 +1622,10 @@ async function getAdminModuloBlob(body: Record<string, unknown>) {
   };
 }
 
-async function setAdminModuloBlob(body: Record<string, unknown>) {
+async function setAdminModuloBlob(body: Record<string, unknown>, session: AuthOk) {
   const moduleKey = String(body.moduleKey ?? "").trim();
-  if (!MODULO_BLOB_KEYS.has(moduleKey)) {
-    return { ok: false, error: "moduleKey no permitido." };
-  }
+  const denegado = await autorizarModuloBlob(session, moduleKey);
+  if (denegado) return { ok: false, error: denegado };
   const payload = body.payload;
   if (!Array.isArray(payload)) {
     return { ok: false, error: "payload debe ser un arreglo JSON." };
@@ -1556,14 +1880,15 @@ Deno.serve(async (req) => {
       return json(req, { ok: false, error: "No autorizado: rol insuficiente" }, 403);
     }
 
-    // mayoreo_cliente: solo blob de mayoreo_naty
+    // mayoreo_cliente: solo su propio blob mayoreo_<su clave> (se valida en autorizarModuloBlob)
     if (
       session.profile.role === "mayoreo_cliente" &&
       (action === "getAdminModuloBlob" || action === "setAdminModuloBlob")
     ) {
       const key = String(body.moduleKey || body.module_key || "");
-      if (key !== "mayoreo_naty") {
-        return json(req, { ok: false, error: "No autorizado para este módulo" }, 403);
+      const denegado = await autorizarModuloBlob(session, key);
+      if (denegado) {
+        return json(req, { ok: false, error: denegado }, 403);
       }
     }
 
@@ -1588,10 +1913,21 @@ Deno.serve(async (req) => {
     }
     if (action === "getDbStats") return json(req, await getDbStats());
     if (action === "getAdminModuloBlob") {
-      return json(req, await getAdminModuloBlob(body));
+      return json(req, await getAdminModuloBlob(body, session));
     }
     if (action === "setAdminModuloBlob") {
-      return json(req, await setAdminModuloBlob(body));
+      return json(req, await setAdminModuloBlob(body, session));
+    }
+    if (action === "listMayoreoUsers") return json(req, await listMayoreoUsers());
+    if (action === "createMayoreoUser") return json(req, await createMayoreoUser(body, session));
+    if (action === "setMayoreoUserActive") {
+      return json(req, await setMayoreoUserActive(body, session));
+    }
+    if (action === "getMayoreoUserPassword") {
+      return json(req, await getMayoreoUserPassword(body, session));
+    }
+    if (action === "resetMayoreoUserPassword") {
+      return json(req, await resetMayoreoUserPassword(body, session));
     }
     if (action === "importFromGoogleRetail") {
       return json(req, await importFromGoogleRetail());

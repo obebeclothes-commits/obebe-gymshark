@@ -794,6 +794,11 @@
         }
         add((global.ObebeAdminData && ObebeAdminData.CLIENTE_MAYOREO_DEFAULT) || 'NATY');
         try {
+            if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.clientesRegistrados) {
+                ObebeAdminMayoreoCloud.clientesRegistrados().forEach(function (c) { add(c.nombre); });
+            }
+        } catch (eReg) { /* ignore */ }
+        try {
             if (global.ObebeMayoreoPedidosStore && ObebeMayoreoPedidosStore.getPedidos) {
                 ObebeMayoreoPedidosStore.getPedidos().forEach(function (p) {
                     if (p) add(p.clienteNombre || p.clienteKey);
@@ -1359,7 +1364,7 @@
                     if (state.mayoreoInventario) {
                         ObebeAdminDialog.confirm({
                             title: '¿Guardar cambios?',
-                            message: 'Se guardarán los precios en tu inventario Naty.',
+                            message: 'Se guardarán los precios en tu inventario.',
                             confirmText: 'Sí, guardar',
                             cancelText: 'Cancelar',
                             variant: 'warn'
@@ -1488,7 +1493,7 @@
             state.msg = 'No se pudieron guardar ' + fallosStore + ' precio(s). Comprueba espacio del navegador o recarga.';
             state.msgOk = false;
         } else if (cambios) {
-            state.msg = 'Precios de venta guardados en inventario Naty (' + cambios + '). Solo columna H · no afectan Supabase Obebe.';
+            state.msg = 'Precios de venta guardados.';
             state.msgOk = true;
         } else if (sinLinea) {
             state.msg = 'No se encontraron líneas de mayoreo para guardar. Recarga la página (Ctrl+F5).';
@@ -1674,7 +1679,6 @@
         state.msg = '';
         container.innerHTML =
             '<div class="admin-panel admin-panel-inventario">' +
-            '<div class="admin-panel-head"><h3>Inventario</h3></div>' +
             '<div class="admin-inv-wrap">' +
             '<div id="adminInvToolbarMount">' + renderToolbar() + '</div>' +
             '<div id="adminInvGridMount">' + renderGrid() + '</div></div></div>' +

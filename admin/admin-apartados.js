@@ -1383,7 +1383,7 @@
             '<div class="admin-ap-guardar"><button type="submit" class="admin-btn admin-btn-primary">Guardar apartado</button></div></form></div>' +
             '<div class="admin-panel admin-apartados-panel-lista">' +
             '<div class="admin-panel-head admin-panel-head--ventas-reg">' +
-            '<h3>Apartados</h3>' +
+            '<h3>Lista de apartados</h3>' +
             '<div class="admin-panel-head-actions admin-apartado-filtros">' +
             '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm active" data-ap-filtro="activo">Activos</button>' +
             '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-ap-filtro="completado">Liquidados</button>' +

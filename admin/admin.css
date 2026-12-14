@@ -6830,3 +6830,152 @@ html[data-admin-theme="light"] .admin-po-edit.is-active {
         width: 100%;
     }
 }
+
+/* Usuarios de mayoreo */
+.admin-mu-form .admin-mu-row {
+    gap: 0.75rem 1rem;
+    align-items: flex-start;
+}
+
+.admin-mu-form .admin-mu-row + .admin-mu-row {
+    margin-top: 1.1rem;
+}
+
+.admin-mu-form .admin-mu-row .admin-field {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.admin-mu-ayuda {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0.7rem 0 0;
+    font-size: 0.85rem;
+}
+
+.admin-mu-ayuda .admin-btn {
+    padding: 0.2rem 0.6rem;
+    line-height: 1.2;
+}
+
+.admin-mu-form .admin-mu-error {
+    min-height: 0;
+    margin: 0;
+}
+
+.admin-mu-form .admin-mu-error:not(:empty) {
+    margin: 0.5rem 0 0;
+}
+
+.admin-mu-form .admin-mu-actions {
+    justify-content: center;
+    margin-top: 0.75rem;
+}
+
+.admin-mu-modal {
+    width: min(340px, 100%);
+}
+
+.admin-mu-modal .admin-vr-modal-head {
+    justify-content: center;
+    text-align: center;
+}
+
+.admin-mu-modal .admin-vr-modal-body {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.admin-mu-modal .admin-field {
+    width: 100%;
+    margin: 0 0 0.9rem;
+}
+
+.admin-mu-modal .admin-muted-text {
+    text-align: center;
+    margin: 0 0 0.9rem;
+}
+
+.admin-mu-modal .admin-field .admin-muted-text {
+    text-align: left;
+    margin: 0.25rem 0 0;
+}
+
+.admin-mu-modal .admin-login-error {
+    min-height: 0;
+    margin: 0 0 0.5rem;
+    text-align: center;
+}
+
+.admin-mu-modal .admin-vr-modal-actions {
+    justify-content: center;
+    margin-top: 0.25rem;
+}
+/* Detalle de cliente: cantidad + botón de selección múltiple en la misma fila */
+.admin-cli-detalle-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-right: 1rem;
+}
+
+.admin-cli-detalle-meta-row .admin-vr-edit-buscador[hidden] {
+    display: none;
+}
+
+/* Sucursales y Registrar venta: aire superior al quitar el título del panel */
+.admin-sucursales-panel > .admin-suc-tabs {
+    padding-top: 1rem;
+}
+
+#adminVentaRetailMount > .admin-panel > .admin-venta-retail-cliente {
+    padding-top: 1rem;
+}
+.admin-cli-detalle-meta-row {
+    padding: 0.33rem 1rem 0.33rem 0;
+}
+
+.admin-cli-detalle-meta-row .admin-cli-detalle-meta {
+    padding-top: 0;
+}
+
+.admin-cli-detalle-acciones {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 0.4rem;
+    margin-left: auto;
+}
+
+.admin-cli-detalle-acciones #adminCliBarraSlot {
+    display: contents;
+}
+
+.admin-cli-detalle-acciones .admin-vr-bulk {
+    padding: 0;
+    flex-wrap: nowrap;
+    gap: 0.4rem;
+}
+
+.admin-cli-detalle-acciones .admin-vr-bulk .admin-btn {
+    padding: 0.28rem 0.55rem;
+    font-size: 0.72rem;
+    line-height: 1.15;
+    min-height: 0;
+    width: auto;
+    white-space: nowrap;
+}
+.admin-cli-detalle-meta-row {
+    flex-wrap: wrap;
+}
+
+
+.admin-panel-head.admin-cli-detalle-head {
+    margin-bottom: 0.35rem;
+}
+
