@@ -53,7 +53,8 @@ window.iniciarDetalleProducto = function() {
     document.title = producto.nombre + ' - Obebe GymShark Collection';
     var descripcion = [producto.nombre, producto.talla ? ('Talla ' + producto.talla) : '', producto.color || '']
         .filter(Boolean).join(' · ');
-    var canon = 'https://obebe.store/producto.html?id=' + encodeURIComponent(producto.id);
+    var canon = 'https://obebe.store/producto.html?id=' + encodeURIComponent(producto.id) +
+        (producto.categoria === 'Mujer' ? '&categoria=Mujer' : '');
     function upsertMeta(attr, key, content) {
         var el = document.head.querySelector('meta[' + attr + '="' + key + '"]');
         if (!el) {
