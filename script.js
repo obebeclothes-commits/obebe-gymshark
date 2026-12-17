@@ -650,8 +650,8 @@ function renderizarCarruselOfertas() {
 
     carousel.appendChild(crearTarjetaVerMasCarrusel({
         href: 'ofertas-semanales.html',
-        archivoImagen: 'secciones/OFERTAS.jpg',
-        imagenFallback: 'secciones/OFERTAS.jpg',
+        archivoImagen: 'secciones/OFERTAS.webp',
+        imagenFallback: 'secciones/OFERTAS.webp',
         titulo: 'OFERTAS SEMANALES',
         subtitulo: 'Ver todas las ofertas',
         estiloTitulo: 'nuevo-drop',
@@ -1570,13 +1570,13 @@ function inicializarNavegacion() {
 var HOME_MENU_IMG_EXTS = ['.jpg', '.jpeg', '.webp', '.png'];
 
 var HOME_MENU_IMG_EXT_FIJA = {
-    'menu-1-hombre': '.jpg',
-    'menu-2-hombre': '.jpg',
-    'menu-1-mujer': '.jpg',
-    'menu-2-mujer': '.jpg',
+    'menu-1-hombre': '.webp',
+    'menu-2-hombre': '.webp',
+    'menu-1-mujer': '.webp',
+    'menu-2-mujer': '.webp',
     'hombre-final': '.jpg',
     'mujer-final': '.jpg',
-    'OFERTAS': '.jpg'
+    'OFERTAS': '.webp'
 };
 
 var HOME_MENU_IMG_POR_GENERO = {

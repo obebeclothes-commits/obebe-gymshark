@@ -7,7 +7,7 @@
     <style id="obebe-antifouc">html.obebe-pending{background:#f8f9fa}html.obebe-pending body{visibility:hidden!important}</style>
     <script>document.documentElement.classList.add('obebe-pending');</script>
     <link rel="preconnect" href="https://www.googletagmanager.com" crossorigin>
-    <script src="obebe-analytics.js?v=20261116"></script>
+    <script defer src="obebe-analytics.js?v=20261217psi"></script>
     <title>Obebe - GymShark Collection</title>
     <meta name="description" content="Distribuidor de GymShark, YoungLA, Uniqlo y On Cloud. Repartos en Queretaro y descuentos por mayoreo.">
     <link rel="canonical" href="https://obebe.store/">
@@ -55,12 +55,15 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
     </style>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet">
-    <link id="cssPrincipal" rel="stylesheet" href="styles.css?v=20261209tiktok" media="print" onload="this.media='all';window.__obebeActivarCss&amp;&amp;window.__obebeActivarCss()">
-    <noscript><link rel="stylesheet" href="styles.css?v=20261209tiktok"><style>html.obebe-pending body{visibility:visible!important}</style></noscript>
-    <script src="obebe-pantalla-lista.js?v=20261317d"></script>
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet"></noscript>
+    <link id="cssPrincipal" rel="stylesheet" href="styles.css?v=20261217psi" media="print" onload="this.media='all';window.__obebeActivarCss&amp;&amp;window.__obebeActivarCss()">
+    <noscript><link rel="stylesheet" href="styles.css?v=20261217psi"><style>html.obebe-pending body{visibility:visible!important}</style></noscript>
+    <script>
+    (function(w,d){var m=false;function mostrar(){if(m)return;m=true;d.documentElement.classList.remove("obebe-pending");d.documentElement.classList.add("obebe-ready");}function activarCss(){var l=d.getElementById("cssPrincipal");if(l&&l.media!=="all")l.media="all";if(w.requestAnimationFrame){w.requestAnimationFrame(function(){w.requestAnimationFrame(mostrar);});}else{mostrar();}}w.__obebeActivarCss=activarCss;d.addEventListener("DOMContentLoaded",activarCss);w.addEventListener("load",activarCss);setTimeout(activarCss,3000);setTimeout(mostrar,5000);})(window,document);
+    </script>
     <link rel="preload" as="image" type="image/webp" href="PORTADA1-movil.webp?v=20260734" media="(max-width: 768px)">
-    <link rel="preload" as="image" type="image/jpeg" href="secciones/PORTADA1-computadora.jpeg?v=20261110i" media="(min-width: 769px)">
+    <link rel="preload" as="image" type="image/webp" href="secciones/PORTADA1-computadora.webp?v=20261217psi" media="(min-width: 769px)">
     <style>
         /* Icono del carrito mismo tamaño que en productos.html (45px) */
         .cart-icon-btn {
@@ -132,13 +135,13 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
             </div>
             <div class="home-menu-images" id="homeMenuImages" aria-hidden="false">
                 <a class="home-menu-img-link" id="homeMenuImg1Link" href="productos.html?categoria=Hombre">
-                    <img class="home-menu-thumb home-menu-thumb--catalogo home-menu-thumb--pos-hombre" id="homeMenuImg1" src="secciones/menu-1-hombre.jpg" alt="Ver todo Hombre" width="268" height="151" decoding="async" />
+                    <img class="home-menu-thumb home-menu-thumb--catalogo home-menu-thumb--pos-hombre" id="homeMenuImg1" src="secciones/menu-1-hombre.webp?v=20261217psi" alt="Ver todo Hombre" width="268" height="151" decoding="async" />
                     <span class="home-menu-img-label">
                         <span class="home-menu-img-label-line home-menu-img-label-line--atletas" id="homeMenuImg1Label">PARA NUESTROS ATLETAS</span>
                     </span>
                 </a>
                 <a class="home-menu-img-link" id="homeMenuImg2Link" href="productos.html?mayoreo50=1&amp;categoria=Hombre">
-                    <img class="home-menu-thumb" id="homeMenuImg2" src="secciones/menu-2-hombre.jpg" alt="Mayoreo hasta 40% off" width="268" height="151" decoding="async" />
+                    <img class="home-menu-thumb" id="homeMenuImg2" src="secciones/menu-2-hombre.webp?v=20261217psi" alt="Mayoreo hasta 40% off" width="268" height="151" decoding="async" />
                     <span class="home-menu-img-label">
                         <span class="home-menu-img-label-line home-menu-img-label-line--mayoreo">hasta 40% off por Mayoreo</span>
                     </span>
@@ -170,15 +173,15 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                 <div class="hero-slide hero-slide--portada active" data-hero-slide="portada">
                     <picture>
                         <source media="(max-width: 768px)" srcset="PORTADA1-movil.webp?v=20260734" type="image/webp">
-                        <source media="(min-width: 769px)" srcset="secciones/PORTADA1-computadora.jpeg?v=20261110i" type="image/jpeg">
+                        <source media="(min-width: 769px)" srcset="secciones/PORTADA1-computadora.webp?v=20261217psi" type="image/webp">
                         <img src="PORTADA1-movil.webp?v=20260734" alt="Obebe Clothes" decoding="async" fetchpriority="high" width="819" height="1024">
                     </picture>
                 </div>
-                <div class="hero-slide hero-slide--cotizador" data-hero-slide="cotizador" aria-label="Cotiza tus prendas">
+                <div class="hero-slide hero-slide--cotizador" data-hero-slide="cotizador">
                     <a class="hero-cotizador-link" href="cotizador.html" aria-label="Cotiza tus prendas">
                         <picture>
-                            <source media="(min-width: 769px)" srcset="secciones/cotizador-computadora.jpeg?v=20261110i" type="image/jpeg">
-                            <img src="secciones/cotizador.jpg?v=20261107f" alt="Cotiza tus prendas con Obebe" width="1200" height="1500" loading="lazy" decoding="async">
+                            <source media="(min-width: 769px)" srcset="secciones/cotizador-computadora.webp?v=20261217psi" type="image/webp">
+                            <img src="secciones/cotizador.webp?v=20261217psi" alt="Cotiza tus prendas con Obebe" width="1200" height="1500" loading="lazy" decoding="async">
                         </picture>
                         <span class="hero-cotizador-copy" aria-hidden="true">
                             <span class="hero-cotizador-label">COTIZA TUS PRENDAS</span>
@@ -187,11 +190,11 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                         <span class="hero-cotizador-cta" aria-hidden="true">Cotizar ahora</span>
                     </a>
                 </div>
-                <div class="hero-slide hero-slide--mayoreo50" data-hero-slide="mayoreo50" aria-label="Mayoreo +50">
+                <div class="hero-slide hero-slide--mayoreo50" data-hero-slide="mayoreo50">
                     <a class="hero-mayoreo50-link" href="productos.html?mayoreo50=1" aria-label="Ver mayoreo +50">
                         <picture>
-                            <source media="(min-width: 769px)" srcset="secciones/mayoreo-50-computadora.jpeg?v=20261110i" type="image/jpeg">
-                            <img src="secciones/mayoreo-50.jpg?v=20260915m" alt="Mayoreo +50 Obebe" width="1200" height="1500" loading="lazy" decoding="async">
+                            <source media="(min-width: 769px)" srcset="secciones/mayoreo-50-computadora.webp?v=20261217psi" type="image/webp">
+                            <img src="secciones/mayoreo-50.webp?v=20261217psi" alt="Mayoreo +50 Obebe" width="1200" height="1500" loading="lazy" decoding="async">
                         </picture>
                         <span class="hero-mayoreo50-copy" aria-hidden="true">
                             <span class="hero-mayoreo50-label">MAYOREO +50</span>
@@ -200,17 +203,17 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                         <span class="hero-mayoreo50-cta" aria-hidden="true">Ver mayoreo +50</span>
                     </a>
                 </div>
-                <div class="hero-slide hero-slide--ofertas" data-hero-slide="ofertas" aria-label="Ofertas semanales">
+                <div class="hero-slide hero-slide--ofertas" data-hero-slide="ofertas">
                     <div class="hero-ofertas-panel">
                         <h2 class="hero-ofertas-title hero-ofertas-title--nuevo-drop">Ofertas semanales</h2>
                         <div class="hero-ofertas-grid" id="heroOfertasGrid"></div>
                     </div>
                 </div>
-                <div class="hero-slide hero-slide--nuevo" data-hero-slide="nuevo" aria-label="Lo nuevo">
+                <div class="hero-slide hero-slide--nuevo" data-hero-slide="nuevo">
                     <a class="hero-nuevo-link" href="productos.html?coleccion=NARUTO" aria-label="Ver coleccion destacada - Nuevo drop">
                         <picture>
-                            <source media="(min-width: 769px)" srcset="secciones/NEW-1-computadora.jpeg?v=20261110i" type="image/jpeg">
-                            <img src="secciones/NEW-1.png?v=20260916n" alt="Lo nuevo en Obebe - coleccion NARUTO" width="819" height="1024" loading="lazy" decoding="async">
+                            <source media="(min-width: 769px)" srcset="secciones/NEW-1-computadora.webp?v=20261217psi" type="image/webp">
+                            <img src="secciones/NEW-1.webp?v=20261217psi" alt="Lo nuevo en Obebe - coleccion NARUTO" width="819" height="1024" loading="lazy" decoding="async">
                         </picture>
                         <span class="hero-nuevo-drop-label" aria-hidden="true">NUEVO DROP</span>
                         <span class="hero-nuevo-cta" aria-hidden="true">Ver nuevo drop</span>
@@ -246,7 +249,7 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                 <div class="nuevo-stock-block home-stock-cotizador-row">
                     <a href="productos.html?nuevoStock=1" class="nuevo-stock-cta home-tile-card home-tile-card--half home-tile-card--nuevo-foto" aria-label="Ver nuevo stock">
                         <div class="home-tile-photo-wrap coleccion-card-image" data-label="NUEVO STOCK">
-                            <img src="secciones/nuevo-stock.jpg?v=20260915n" alt="" loading="lazy" width="160" height="190">
+                            <img src="secciones/nuevo-stock.webp?v=20261217psi" alt="" loading="lazy" width="160" height="190">
                         </div>
                         <div class="home-tile-card-caption home-tile-card-caption--nuevo-stock">
                             <span class="nuevo-stock-cta-text">Nuevo stock</span>
@@ -255,7 +258,7 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                     </a>
                     <a href="cotizador.html" class="home-cotizador-tile home-tile-card home-tile-card--nuevo-foto home-tile-card--cotizador-home" aria-label="Cotiza tus prendas">
                         <div class="home-tile-photo-wrap coleccion-card-image" data-label="COTIZADOR">
-                            <img src="secciones/cotizador.jpg?v=20261107f" alt="" loading="lazy" width="320" height="240">
+                            <img src="secciones/cotizador.webp?v=20261217psi" alt="" loading="lazy" width="320" height="240">
                         </div>
                         <div class="home-tile-card-caption home-tile-card-caption--cotizador-home">
                             <span class="nuevo-stock-cta-text">Cotizador</span>
@@ -264,7 +267,7 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                     </a>
                 </div>
                 <div class="colecciones-block">
-                    <h3 class="brand-filter-title">COLECCIONES</h3>
+                    <h2 class="brand-filter-title">COLECCIONES</h2>
                     <div class="inventory-header colecciones-arrows-header">
                         <div class="inventory-title-section" aria-hidden="true"></div>
                         <div class="inventory-nav-arrows">
@@ -285,7 +288,7 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                             <a href="productos.html?coleccion=NARUTO" class="product-card coleccion-carousel-card">
                                 <div class="product-image-wrap coleccion-card-image" data-label="NARUTO">
                                     <div class="product-image">
-                                        <img src="colecciones/naruto.png?v=20260914e" alt="Colección NARUTO" loading="lazy" width="320" height="380">
+                                        <img src="colecciones/naruto.webp?v=20261217psi" alt="Colección NARUTO" loading="lazy" width="320" height="380">
                                     </div>
                                 </div>
                                 <div class="product-info">
@@ -295,7 +298,7 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                             <a href="productos.html?coleccion=CBUM" class="product-card coleccion-carousel-card coleccion-img-top">
                                 <div class="product-image-wrap coleccion-card-image" data-label="CBUM">
                                     <div class="product-image">
-                                        <img src="colecciones/cbum.png?v=20260914e" alt="Colección CBUM" loading="lazy" width="320" height="380">
+                                        <img src="colecciones/cbum.webp?v=20261217psi" alt="Colección CBUM" loading="lazy" width="320" height="380">
                                     </div>
                                 </div>
                                 <div class="product-info">
@@ -315,7 +318,7 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                             <a href="productos.html?coleccion=GOLDS%20GYM" class="product-card coleccion-carousel-card coleccion-img-top">
                                 <div class="product-image-wrap coleccion-card-image" data-label="GOLDS GYM">
                                     <div class="product-image">
-                                        <img src="colecciones/golds%20gym.png?v=20260914e" alt="Colección Golds Gym" loading="lazy" width="320" height="380">
+                                        <img src="colecciones/golds-gym.webp?v=20261217psi" alt="Colección Golds Gym" loading="lazy" width="320" height="380">
                                     </div>
                                 </div>
                                 <div class="product-info">
@@ -325,7 +328,7 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                             <a href="productos.html?coleccion=BELCAST" class="product-card coleccion-carousel-card">
                                 <div class="product-image-wrap coleccion-card-image" data-label="BELCAST">
                                     <div class="product-image">
-                                        <img src="colecciones/belcast.png?v=20260915w" alt="Colección BELCAST" loading="lazy" width="320" height="380">
+                                        <img src="colecciones/belcast.webp?v=20261217psi" alt="Colección BELCAST" loading="lazy" width="320" height="380">
                                     </div>
                                 </div>
                                 <div class="product-info">
@@ -336,7 +339,7 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                     </div>
                 </div>
                 <div class="marcas-block">
-                    <h3 class="brand-filter-title">MARCAS</h3>
+                    <h2 class="brand-filter-title">MARCAS</h2>
                     <div class="inventory-header colecciones-arrows-header marcas-arrows-header">
                         <div class="inventory-title-section" aria-hidden="true"></div>
                         <div class="inventory-nav-arrows">
@@ -357,25 +360,25 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                             <div class="brand-filter-row marcas-carousel-page" aria-label="Marcas">
                                 <a href="productos.html?categoria=Hombre&marca=Gym%20Shark" class="brand-pill brand-pill-gymshark home-tile-card home-tile-card--solo-imagen home-tile-card--marca-centro" aria-label="Gym Shark">
                                     <div class="home-tile-photo-wrap coleccion-card-image" data-label="GYMSHARK">
-                                        <img src="secciones/marca-gymshark.jpg?v=20260915k" alt="" loading="lazy" width="160" height="150">
+                                        <img src="secciones/marca-gymshark.webp?v=20261217psi" alt="" loading="lazy" width="160" height="150">
                                         <span class="home-tile-marca-label home-tile-marca-label--gymshark">GYMSHARK</span>
                                     </div>
                                 </a>
                                 <a href="productos.html?categoria=Hombre&marca=YoungLA" class="brand-pill brand-pill-youngla home-tile-card home-tile-card--solo-imagen home-tile-card--marca-centro" aria-label="YoungLA">
                                     <div class="home-tile-photo-wrap coleccion-card-image" data-label="YOUNGLA">
-                                        <img src="secciones/marca-youngla.jpg?v=20260915k" alt="" loading="lazy" width="160" height="150">
+                                        <img src="secciones/marca-youngla.webp?v=20261217psi" alt="" loading="lazy" width="160" height="150">
                                         <span class="home-tile-marca-label home-tile-marca-label--youngla">YOUNGLA</span>
                                     </div>
                                 </a>
                                 <a href="productos.html?categoria=Hombre&marca=Uniqlo" class="brand-pill brand-pill-uniqlo home-tile-card home-tile-card--solo-imagen home-tile-card--marca-centro" aria-label="Uniqlo">
                                     <div class="home-tile-photo-wrap coleccion-card-image" data-label="UNIQLO">
-                                        <img src="secciones/marca-uniqlo.jpg?v=20260915k" alt="" loading="lazy" width="160" height="150">
+                                        <img src="secciones/marca-uniqlo.webp?v=20261217psi" alt="" loading="lazy" width="160" height="150">
                                         <span class="home-tile-marca-label home-tile-marca-label--uniqlo">UNIQLO</span>
                                     </div>
                                 </a>
                                 <a href="productos.html?categoria=Hombre&marca=On%20Cloud" class="brand-pill brand-pill-oncloud home-tile-card home-tile-card--solo-imagen home-tile-card--marca-centro" aria-label="On Cloud">
                                     <div class="home-tile-photo-wrap coleccion-card-image" data-label="ON CLOUD">
-                                        <img src="secciones/marca-oncloud.jpg?v=20260915k" alt="" loading="lazy" width="160" height="150">
+                                        <img src="secciones/marca-oncloud.webp?v=20261217psi" alt="" loading="lazy" width="160" height="150">
                                         <span class="home-tile-marca-label home-tile-marca-label--oncloud">ON CLOUD</span>
                                     </div>
                                 </a>
@@ -383,19 +386,19 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                             <div class="brand-filter-row marcas-carousel-page" aria-label="Marcas">
                                 <a href="productos.html?categoria=Hombre&marca=DFYNE" class="brand-pill brand-pill-dfyne home-tile-card home-tile-card--solo-imagen home-tile-card--marca-centro" aria-label="DFYNE">
                                     <div class="home-tile-photo-wrap coleccion-card-image" data-label="DFYNE">
-                                        <img src="secciones/marca-dfyne.jpg?v=20261021e" alt="" loading="lazy" width="160" height="150">
+                                        <img src="secciones/marca-dfyne.webp?v=20261217psi" alt="" loading="lazy" width="160" height="150">
                                         <span class="home-tile-marca-label home-tile-marca-label--dfyne">DFYNE</span>
                                     </div>
                                 </a>
                                 <a href="productos.html?categoria=Hombre&marca=Alo%20Yoga" class="brand-pill brand-pill-aloyoga home-tile-card home-tile-card--solo-imagen home-tile-card--marca-centro" aria-label="Alo Yoga">
                                     <div class="home-tile-photo-wrap coleccion-card-image" data-label="ALO YOGA">
-                                        <img src="secciones/marca-aloyoga.webp?v=20261021e" alt="" loading="lazy" width="160" height="150">
+                                        <img src="secciones/marca-aloyoga.webp?v=20261217psi" alt="" loading="lazy" width="160" height="150">
                                         <span class="home-tile-marca-label home-tile-marca-label--aloyoga">ALO YOGA</span>
                                     </div>
                                 </a>
                                 <a href="productos.html?categoria=Hombre&marca=Breathdivinity" class="brand-pill brand-pill-breathdivinity home-tile-card home-tile-card--solo-imagen home-tile-card--marca-centro" aria-label="Breathdivinity">
                                     <div class="home-tile-photo-wrap coleccion-card-image" data-label="BREATHDIVINITY">
-                                        <img src="secciones/marca-breathdivinity.jpg?v=20261110p" alt="" loading="lazy" width="160" height="150">
+                                        <img src="secciones/marca-breathdivinity.webp?v=20261217psi" alt="" loading="lazy" width="160" height="150">
                                         <span class="home-tile-marca-label home-tile-marca-label--breathdivinity">BREATHDIVINITY</span>
                                     </div>
                                 </a>
@@ -403,11 +406,11 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                         </div>
                     </div>
                 </div>
-                <h3 class="brand-filter-title">MAYOREO</h3>
+                <h2 class="brand-filter-title">MAYOREO</h2>
                 <div class="mayoreo-filter-block mayoreo-filter-row">
                     <a href="productos.html?mayoreo=1" class="mayoreo-cta mayoreo-cta-20 home-tile-card home-tile-card--mayoreo-foto" aria-label="Ver productos de mayoreo +20">
                         <div class="home-tile-photo-wrap coleccion-card-image" data-label="MAYOREO +20">
-                            <img src="secciones/mayoreo-20.jpg?v=20260915m" alt="" loading="lazy" width="160" height="130">
+                            <img src="secciones/mayoreo-20.webp?v=20261217psi" alt="" loading="lazy" width="160" height="130">
                         </div>
                         <div class="home-tile-card-caption home-tile-card-caption--mayoreo-20">
                             <span class="mayoreo-cta-text">Mayoreo +20</span>
@@ -416,7 +419,7 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
                     </a>
                     <a href="productos.html?mayoreo50=1" class="mayoreo-cta mayoreo-cta-50 home-tile-card home-tile-card--mayoreo-foto" aria-label="Ver productos de mayoreo +50">
                         <div class="home-tile-photo-wrap coleccion-card-image" data-label="MAYOREO +50">
-                            <img src="secciones/mayoreo-50.jpg?v=20260915m" alt="" loading="lazy" width="160" height="130">
+                            <img src="secciones/mayoreo-50.webp?v=20261217psi" alt="" loading="lazy" width="160" height="130">
                         </div>
                         <div class="home-tile-card-caption home-tile-card-caption--mayoreo-50">
                             <span class="mayoreo-cta-text">Mayoreo +50</span>
@@ -682,7 +685,7 @@ footer{background:#fff;color:#1a1a1a;padding:2rem 0;margin-top:2rem;border-top:3
 
     <script defer src="productos-hombre.js?v=20261209b239"></script>
     <script defer src="productos-mujer.js?v=20261118g"></script>
-    <script defer src="script.js?v=20261209menu1"></script>
+    <script defer src="script.js?v=20261217psi"></script>
     <script defer src="productos.js?v=20261211img1"></script>
     <script defer src="obebe-listo.js?v=20261211aa2"></script>
     <script>
