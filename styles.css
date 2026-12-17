@@ -485,7 +485,7 @@ header .logo-link {
 }
 
 .cart-payment-methods .pay-mp {
-    background: #009ee3;
+    background: #0077ad;
     color: #fff;
 }
 
@@ -1593,7 +1593,7 @@ a.category-btn {
 }
 
 .hero-oferta-card-prices .product-price-wholesale {
-    color: #e53935;
+    color: #b71c1c;
     font-weight: 800;
 }
 
@@ -1662,7 +1662,7 @@ a.category-btn {
 }
 
 .product-price-oferta-semanal .product-price-wholesale {
-    color: #e53935;
+    color: #146c2e;
     font-weight: 800;
 }
 
@@ -2526,7 +2526,7 @@ a.add-to-cart-carousel {
 }
 
 .product-price-wholesale {
-    color: #2f9e44;
+    color: #146c2e;
     font-weight: 800;
     font-size: 1.05rem;
 }
@@ -2538,7 +2538,7 @@ a.add-to-cart-carousel {
 }
 
 .product-price-mayoreo50 .product-price-wholesale {
-    color: #2f9e44;
+    color: #146c2e;
 }
 
 /* Badge de porcentaje de descuento (mayoreo) */
@@ -3693,11 +3693,11 @@ a.home-tile-card--mayoreo-foto.mayoreo-cta-50:active {
     z-index: 3;
     padding: 0.25rem 0.55rem;
     border-radius: 999px;
-    background: #e53935;
+    background: #b71c1c;
     color: #fff;
-    font-size: 0.72rem;
+    font-size: 0.78rem;
     font-weight: 800;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.04em;
     pointer-events: none;
 }
 
@@ -4069,7 +4069,7 @@ footer {
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: rgba(0, 0, 0, 0.55);
+    color: rgba(0, 0, 0, 0.72);
 }
 
 .footer-payment-methods {
