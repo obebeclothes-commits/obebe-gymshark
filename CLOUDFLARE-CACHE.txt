@@ -1,0 +1,12 @@
+Caché Cloudflare (PageSpeed: "Usar tiempos de vida de caché eficientes")
+=======================================================================
+GitHub Pages sirve assets con ~4 h. Con Cloudflare delante puedes subir eso:
+
+1. Cloudflare Dashboard → tu dominio obebe.store → Caching → Configuration
+2. Browser Cache TTL → "1 month" (o "Respect Existing Headers" + regla abajo)
+3. Caching → Cache Rules → Create rule:
+   - If: URI Path matches "*.webp" OR "*.js" OR "*.css" OR "*.avif" OR "*.jpg"
+   - Then: Edge TTL = 1 month, Browser TTL = 1 month
+4. Purge Cache cuando subas fotos nuevas (Caching → Configuration → Purge Everything)
+
+Esto no cambia el código; solo la CDN.

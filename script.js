@@ -18,7 +18,7 @@ const productos = (typeof productosHombre !== 'undefined' && Array.isArray(produ
 
 
 /** Bust de caché para fotos (CDN / navegador) al corregir un archivo. */
-var VERSION_IMAGENES_PRODUCTO = '20261118i';
+var VERSION_IMAGENES_PRODUCTO = '20261217card';
 
 function esRutaImagen(valor) {
     return /\.(png|jpe?g|webp|avif|gif|svg)(\?|$)/i.test(valor || '');
@@ -399,7 +399,7 @@ function renderizarCarruselHombre(categoria = 'Hombre', mostrarTodos = false) {
 
     productsCarousel.appendChild(crearTarjetaVerMasCarrusel({
         href: 'productos.html?categoria=Hombre',
-        archivoImagen: 'secciones/hombre-final.jpg',
+        archivoImagen: 'secciones/hombre-final.webp',
         titulo: 'HOMBRE',
         subtitulo: 'Ver catálogo completo'
     }));
@@ -502,7 +502,7 @@ function renderizarProductosMujer() {
 
     carousel.appendChild(crearTarjetaVerMasCarrusel({
         href: 'productos.html?categoria=Mujer',
-        archivoImagen: 'secciones/mujer-final.jpg',
+        archivoImagen: 'secciones/mujer-final.webp',
         titulo: 'MUJER',
         subtitulo: 'Ver catálogo completo'
     }));
@@ -1574,8 +1574,8 @@ var HOME_MENU_IMG_EXT_FIJA = {
     'menu-2-hombre': '.webp',
     'menu-1-mujer': '.webp',
     'menu-2-mujer': '.webp',
-    'hombre-final': '.jpg',
-    'mujer-final': '.jpg',
+    'hombre-final': '.webp',
+    'mujer-final': '.webp',
     'OFERTAS': '.webp'
 };
 
@@ -2077,8 +2077,11 @@ function inicializarHeroCarrusel() {
     var arrowRight = document.getElementById('heroArrowRight');
     var hero = document.querySelector('section.hero');
     var welcome = document.getElementById('heroWelcomeContent');
-    var autoplayMs = 5000;
+    /* Autoplay tarde: evita que Lighthouse tome el slide cotizador como LCP y dispara menos CLS. */
+    var autoplayMs = 12000;
+    var autoplayRetrasoInicialMs = 10000;
     var timer = null;
+    var autoplayArrancado = false;
 
     function actualizarOverlay() {
         if (!welcome) return;
@@ -2090,7 +2093,7 @@ function inicializarHeroCarrusel() {
 
     function reiniciarAutoplay() {
         if (timer) clearInterval(timer);
-        if (slides.length <= 1) return;
+        if (slides.length <= 1 || !autoplayArrancado) return;
         timer = setInterval(function() {
             mostrar(indice + 1);
         }, autoplayMs);
@@ -2100,12 +2103,22 @@ function inicializarHeroCarrusel() {
         slides[indice].classList.remove('active');
         indice = (nuevoIndice + slides.length) % slides.length;
         slides[indice].classList.add('active');
+        /* Precarga la imagen del slide activo (sin lazy) para no degradar LCP al cambiar. */
+        var activa = slides[indice];
+        if (activa) {
+            activa.querySelectorAll('img[loading="lazy"]').forEach(function(img) {
+                img.loading = 'eager';
+            });
+        }
         actualizarOverlay();
         reiniciarAutoplay();
     }
 
     actualizarOverlay();
-    reiniciarAutoplay();
+    setTimeout(function() {
+        autoplayArrancado = true;
+        reiniciarAutoplay();
+    }, autoplayRetrasoInicialMs);
 
     function onArrowLeft(e) {
         e.preventDefault();
