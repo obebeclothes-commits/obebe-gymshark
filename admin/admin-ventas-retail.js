@@ -168,14 +168,13 @@
     }
 
     function camposPagoVendedorRetail(cuentaId, vendId, fechaId, esMayoreo, vendedorNombre) {
-        /* Orden: Método de pago (izq) → Vendedor → Fecha. Igual en cliente nuevo y existente. */
         if (esMayoreo) {
             return '<div class="admin-field-row admin-vr-pago-fila">' +
                 selectMetodoPagoNaty(cuentaId) + vendedorFijoNaty(vendId, vendedorNombre) +
                 campoFechaVenta(fechaId) + '</div>';
         }
         return '<div class="admin-field-row admin-vr-pago-fila">' +
-            selectMetodoPagoNaty(cuentaId) +
+            selectCuentaRetail(cuentaId, 'Quien tiene el dinero') +
             selectEquipo(vendId, 'Vendedor') +
             campoFechaVenta(fechaId) + '</div>';
     }
@@ -734,13 +733,17 @@
                 if (errEl) errEl.textContent = tipoCliente === 'nuevo' ? 'Escribe el nombre del cliente.' : 'Selecciona un cliente.';
                 return false;
             }
-            if (METODOS_PAGO_NATY.indexOf(meta.cuenta) < 0) {
-                if (errEl) errEl.textContent = 'Elige método de pago: Efectivo, Transferencia o Tarjeta crédito.';
-                return false;
-            }
             if (cfgMayoreo) {
+                if (METODOS_PAGO_NATY.indexOf(meta.cuenta) < 0) {
+                    if (errEl) errEl.textContent = 'Elige método de pago: Efectivo, Transferencia o Tarjeta crédito.';
+                    return false;
+                }
                 meta.vendedor = String(opts.vendedor || 'NATY');
                 return true;
+            }
+            if (CUENTAS_RETAIL.indexOf(meta.cuenta) < 0) {
+                if (errEl) errEl.textContent = 'Elige quién tiene el dinero (Ugo, Daniel, Fer o Tarjeta crédito).';
+                return false;
             }
             if (EQUIPO.indexOf(meta.vendedor) < 0) {
                 if (errEl) errEl.textContent = 'Elige vendedor (Ugo, Daniel o Fer).';

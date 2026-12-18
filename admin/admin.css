@@ -4356,22 +4356,13 @@ body.admin-suc-modal-open {
 }
 
 .admin-vr-pago-fila {
-    display: flex;
     flex-wrap: nowrap;
     align-items: flex-end;
-    gap: 0.5rem;
-    width: 100%;
 }
 
 .admin-vr-pago-fila .admin-field {
     flex: 1 1 0;
-    min-width: 6.5rem;
-    margin-bottom: 0;
-}
-
-.admin-vr-pago-fila .admin-venta-pago-select {
-    width: 100%;
-    max-width: none;
+    min-width: 0;
 }
 
 .admin-vr-pago-fila input[type="date"] {
