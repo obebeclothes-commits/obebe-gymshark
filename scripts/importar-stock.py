@@ -233,8 +233,9 @@ def _esc_celda_csv(valor) -> str:
 
 def descargar_csv_supabase() -> str:
     """Inventario vigente en producción (misma fuente que la tienda en vivo)."""
+    # inventario_filas ya no es legible con la clave pública (HTTP 401); la tienda usa esta vista.
     url = (
-        f"{SUPABASE_URL.rstrip('/')}/rest/v1/inventario_filas"
+        f"{SUPABASE_URL.rstrip('/')}/rest/v1/inventario_publico"
         "?select=celdas&order=id.asc&limit=5000"
     )
     req = urllib.request.Request(
