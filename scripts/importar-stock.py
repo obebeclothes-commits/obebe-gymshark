@@ -793,9 +793,10 @@ def filas_sin_categoria_en_catalogo(
 
 def contar_imagenes_faltantes(productos: list[dict], carpeta: Path) -> list[int]:
     faltantes = []
+    raiz = carpeta.parent
     for p in productos:
-        img = carpeta / Path(p["imagen1"]).name
-        if not img.exists():
+        ruta = p.get("imagen1") or ""
+        if not ruta or not (raiz / ruta).is_file():
             faltantes.append(p["id"])
     return faltantes
 

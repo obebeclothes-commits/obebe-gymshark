@@ -75,9 +75,16 @@ function candidatosImagenProducto(contenedor, fuente, numero) {
     var list = candidatosImagen(fuente);
     if (!contenedor || !contenedor.dataset) return list;
     var id = String(contenedor.dataset.productId || '').trim();
+    var cat = (contenedor.dataset.productCategoria || '').trim();
+    if (!id) {
+        var m = String(fuente || '').match(/(?:^|\/)(hombre|mujer)\/(\d+)(?:\.1)?\.[a-z0-9]+(?:\?|$)/i);
+        if (m) {
+            id = m[2];
+            if (!cat) cat = m[1].toLowerCase() === 'mujer' ? 'Mujer' : 'Hombre';
+        }
+    }
     if (!id || !/^\d+$/.test(id)) return list;
     var suf = numero === 2 ? '.1' : '';
-    var cat = (contenedor.dataset.productCategoria || 'Hombre').trim();
     var carpetas = cat === 'Mujer' ? ['mujer', 'hombre'] : ['hombre', 'mujer'];
     carpetas.forEach(function (c) {
         list = list.concat(candidatosImagen(conVersionImagen(c + '/' + id + suf + '.webp')));
