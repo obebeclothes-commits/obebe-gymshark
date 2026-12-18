@@ -1037,7 +1037,7 @@
         });
     }
 
-    var VERSION_IMAGENES_ADMIN = '20261118g';
+    var VERSION_IMAGENES_ADMIN = '20261218fotos';
 
     var MARCAS_CANON = {
         'GYMSHARK': 'GYMSHARK',
@@ -1415,6 +1415,18 @@
             if (step < list.length) {
                 img.dataset.candidateStep = String(step);
                 img.src = list[step];
+                return;
+            }
+            /* El CDN cachea los 404 hasta 1 mes: si la foto se subió después, reintentar una vez sin caché. */
+            if (list.length && !img.dataset.sinCacheIntentado) {
+                var nc = 'nc=' + Date.now();
+                var listaSinCache = list.map(function (u) {
+                    return u + (u.indexOf('?') >= 0 ? '&' : '?') + nc;
+                });
+                img.dataset.sinCacheIntentado = '1';
+                img.dataset.candidates = listaSinCache.join('|');
+                img.dataset.candidateStep = '0';
+                img.src = listaSinCache[0];
                 return;
             }
             var fb1 = img.dataset.fb1;
