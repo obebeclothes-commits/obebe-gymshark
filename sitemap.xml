@@ -2,6 +2,8 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://obebe.store/</loc></url>
   <url><loc>https://obebe.store/productos.html</loc></url>
+  <url><loc>https://obebe.store/productos.html?categoria=Hombre</loc></url>
+  <url><loc>https://obebe.store/productos.html?categoria=Mujer</loc></url>
   <url><loc>https://obebe.store/ofertas-semanales.html</loc></url>
   <url><loc>https://obebe.store/cotizador.html</loc></url>
   <url><loc>https://obebe.store/legal.html</loc></url>

@@ -6,7 +6,20 @@ window.iniciarDetalleProducto = function() {
     const params = new URLSearchParams(window.location.search);
     const id = params.get('id');
     const categoriaParam = params.get('categoria');
+
+    // Páginas sin producto vendible: que Google no las trate como "soft 404"
+    function marcarNoIndex() {
+        var m = document.head.querySelector('meta[name="robots"]');
+        if (!m) {
+            m = document.createElement('meta');
+            m.setAttribute('name', 'robots');
+            document.head.appendChild(m);
+        }
+        m.setAttribute('content', 'noindex, follow');
+    }
+
     if (!id) {
+        marcarNoIndex();
         container.innerHTML = '<div class="product-detail-error"><p>No se especificó ningún producto.</p><p><a href="productos.html?categoria=Hombre">Ver todos los productos</a></p></div>';
         return;
     }
@@ -25,10 +38,12 @@ window.iniciarDetalleProducto = function() {
         if (!producto && typeof productosMujer !== 'undefined' && Array.isArray(productosMujer)) producto = productosMujer.find(mismoId);
     }
     if (!producto) {
+        marcarNoIndex();
         container.innerHTML = '<div class="product-detail-error"><p>Producto no encontrado.</p><p><a href="productos.html?categoria=Hombre">Ver todos los productos</a></p></div>';
         return;
     }
     if (Number(producto.stock) <= 0) {
+        marcarNoIndex();
         var catVolver = producto.categoria === 'Mujer' ? 'Mujer' : 'Hombre';
         container.innerHTML = '<div class="product-detail-error"><p>Este artículo no está disponible.</p><p><a href="productos.html?categoria=' + catVolver + '">Ver catálogo</a></p></div>';
         return;
@@ -79,6 +94,41 @@ window.iniciarDetalleProducto = function() {
     upsertMeta('property', 'og:description', descripcion);
     upsertMeta('property', 'og:url', canon);
     upsertMeta('property', 'og:type', 'product');
+
+    // Datos estructurados Product (Google los lee al renderizar la página)
+    try {
+        var precioLd = typeof precioVigenteProducto === 'function' ? precioVigenteProducto(producto) : producto.precio;
+        var imgLd = typeof obtenerRutaImagenProducto === 'function'
+            ? obtenerRutaImagenProducto(producto, 1)
+            : (producto.imagen1 || '');
+        imgLd = String(imgLd || '').trim().replace(/\?.*$/, '');
+        var jsonLd = {
+            '@context': 'https://schema.org',
+            '@type': 'Product',
+            name: producto.nombre,
+            description: descripcion,
+            sku: String(producto.id),
+            brand: { '@type': 'Brand', name: 'GymShark' },
+            offers: {
+                '@type': 'Offer',
+                url: canon,
+                priceCurrency: 'MXN',
+                price: Number(precioLd || producto.precio || 0).toFixed(2),
+                availability: 'https://schema.org/InStock',
+                itemCondition: 'https://schema.org/NewCondition'
+            }
+        };
+        if (producto.color) jsonLd.color = producto.color;
+        if (imgLd) jsonLd.image = /^https?:/i.test(imgLd) ? imgLd : 'https://obebe.store/' + imgLd.replace(/^\//, '');
+        var ldEl = document.getElementById('obebe-jsonld-producto');
+        if (!ldEl) {
+            ldEl = document.createElement('script');
+            ldEl.type = 'application/ld+json';
+            ldEl.id = 'obebe-jsonld-producto';
+            document.head.appendChild(ldEl);
+        }
+        ldEl.textContent = JSON.stringify(jsonLd);
+    } catch (e) { /* no bloquear la página por SEO */ }
 
     container.innerHTML = '';
     var backLink = document.createElement('a');
