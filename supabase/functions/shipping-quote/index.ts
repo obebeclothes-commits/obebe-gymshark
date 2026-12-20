@@ -357,7 +357,15 @@ Deno.serve(async (req) => {
     });
     const createBody = await createRes.json().catch(() => ({}));
     if (!createRes.ok || !createBody?.id) {
-      console.error("shipping-quote create", createRes.status);
+      console.error("shipping-quote create", createRes.status, JSON.stringify(createBody).slice(0, 400));
+      if (createRes.status === 400 || createRes.status === 422) {
+        /* Skydropx rechazó la dirección: casi siempre CP / estado / municipio / colonia no coinciden. */
+        return json(req, {
+          ok: false,
+          code: "direccion_no_encontrada",
+          error: "No encontramos esa dirección. Revisa que el código postal, estado, municipio y colonia sean correctos.",
+        }, 422);
+      }
       return json(req, { ok: false, error: "No se pudo cotizar el envío" }, 502);
     }
 
