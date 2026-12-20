@@ -211,6 +211,7 @@
             ) +
             td('Cliente', esc(p.clienteNombre || '—') +
                 '<div class="admin-muted-text">' + esc(p.clienteEmail || '') + '</div>' +
+                '<div class="admin-muted-text">Tel: ' + esc(p.clienteTelefono || '—') + '</div>' +
                 '<div class="admin-muted-text">' + esc(p.destino || '') + '</div>',
                 'admin-po-cliente-cell') +
             td('Artículos', items || '—', 'admin-po-items-cell') +
