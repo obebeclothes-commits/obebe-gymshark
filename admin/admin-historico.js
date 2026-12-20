@@ -44,6 +44,12 @@
         });
     }
 
+    function precioAgotadoHtml(r) {
+        var n = Number(r && r.precio) || 0;
+        if (n <= 0) return '<span class="admin-muted-text">—</span>';
+        return '$' + n.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    }
+
     function filasAgotadasDesde(arr) {
         return (arr || []).filter(function (r) { return (r.stock || 0) === 0; });
     }
@@ -151,7 +157,7 @@
             }
             var pack = packPaginaAgotados(listaFiltrada());
             var tbody = pack.list.map(filaAgotadaHtml).join('');
-            wrap.innerHTML = tbody || '<tr><td colspan="9">No hay artículos agotados.</td></tr>';
+            wrap.innerHTML = tbody || '<tr><td colspan="10">No hay artículos agotados.</td></tr>';
             var pagerHtml = htmlPagerAgotados(pack);
             var pagerEl = tableHost.querySelector('.admin-inv-pager');
             if (!pagerHtml) {
@@ -174,9 +180,9 @@
                 tableHost.innerHTML =
                     htmlPagerAgotados(pack) +
                     '<div class="admin-table-wrap admin-agotados-scroll"><table class="admin-table"><thead><tr>' +
-                    '<th>Foto</th><th>Ref</th><th>Nombre</th><th>Talla</th><th>Color</th><th>Marca</th>' +
+                    '<th>Foto</th><th>Ref</th><th>Nombre</th><th>Precio</th><th>Talla</th><th>Color</th><th>Marca</th>' +
                     '<th>Stock actual</th><th>Nuevo stock</th><th></th></tr></thead><tbody>' +
-                    (tbody || '<tr><td colspan="9">No hay artículos agotados.</td></tr>') +
+                    (tbody || '<tr><td colspan="10">No hay artículos agotados.</td></tr>') +
                     '</tbody></table></div>';
             }
             actualizarConteoAgotados(pack);
@@ -203,6 +209,7 @@
             return '<tr class="admin-agotados-row" data-inv-row-key="' + esc(k) + '">' +
                 '<td class="admin-inv-thumb-cell">' + filaThumbHtml(r) + '</td>' +
                 '<td>#' + (r.ref || '—') + '</td><td>' + esc(r.nombre) + '</td>' +
+                '<td class="admin-agotados-precio">' + precioAgotadoHtml(r) + '</td>' +
                 '<td>' + esc(r.talla) + '</td><td>' + esc(r.color) + '</td>' +
                 '<td>' + esc(r.marca) + '</td>' +
                 '<td><span class="admin-tag admin-tag-danger">0</span></td>' +

@@ -117,6 +117,15 @@
         });
     }
 
+    function estaPagado(p) {
+        var e = String((p && p.estado) || '');
+        return e === 'pagado' || e === 'enviado' || e === 'entregado';
+    }
+
+    function puedeRegistrarVenta(p) {
+        return estaPagado(p) && p.inventarioDescontado && !p.ventaRegistrada;
+    }
+
     function sePuedeBorrar(p) {
         var e = String((p && p.estado) || '');
         return e !== 'pagado' && e !== 'enviado' && e !== 'entregado';
@@ -158,6 +167,13 @@
                 '<button type="button" class="admin-btn admin-btn-success admin-btn-sm" data-confirm="' +
                 esc(p.folio) +
                 '" title="Consulta Mercado Pago por si el pago ya entró y el webhook falló">Confirmar pago</button>'
+            );
+        }
+        if (puedeRegistrarVenta(p)) {
+            acciones.push(
+                '<button type="button" class="admin-btn admin-btn-success admin-btn-sm" data-venta="' +
+                esc(p.folio) +
+                '" title="Agrega el pedido a Ventas y al cliente en Clientes (no vuelve a bajar stock)">Registrar venta</button>'
             );
         }
         if (p.estado === 'pagado' || p.estado === 'enviado' || env.numeroGuia) {
@@ -218,7 +234,10 @@
             td('#REF', '<span class="admin-po-refs">' + (refs || '—') + '</span>', 'admin-po-ref-cell') +
             td('Total', money(p.totalCentavos), 'admin-po-total-cell') +
             td('Pedido', tagEstado(p.estado) +
-                '<div class="admin-muted-text">MP: ' + esc(p.mpStatus || '—') + '</div>') +
+                '<div class="admin-muted-text">MP: ' + esc(p.mpStatus || '—') + '</div>' +
+                (estaPagado(p)
+                    ? '<div class="admin-muted-text">' + (p.ventaRegistrada ? 'Venta registrada' : 'Venta sin registrar') + '</div>'
+                    : '')) +
             td('Envío', tagEstado(env.estado || 'sin envío') +
                 '<div class="admin-muted-text">' + esc(env.numeroGuia || 'Sin guía') + '</div>' +
                 (env.errorMensaje
@@ -391,6 +410,30 @@
             });
         });
 
+        root.querySelectorAll('[data-venta]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var folio = b.getAttribute('data-venta');
+                b.disabled = true;
+                setMsg('Registrando venta ' + folio + '…');
+                render();
+                var p = backend().callAdminApi('registrarVentaPedidoOnline', { folio: folio });
+                var busy = dialog() && dialog().mientras ? dialog().mientras(p, 'Registrando venta…') : p;
+                busy.then(function (res) {
+                    if (!res || res.ok === false) throw new Error((res && res.error) || 'No se pudo registrar la venta');
+                    setMsg(res.already
+                        ? ('La venta de ' + folio + ' ya estaba registrada.')
+                        : ('Venta registrada: ' + folio + ' (' + (res.ventas || 0) + ' artículo(s)). El cliente ya aparece en Clientes.'));
+                    if (state.opts && typeof state.opts.onVentaRegistrada === 'function') {
+                        try { state.opts.onVentaRegistrada(res); } catch (e) { /* ignore */ }
+                    }
+                    return cargar(true);
+                }).catch(function (err) {
+                    setMsg((err && err.message) || String(err), true);
+                    render();
+                });
+            });
+        });
+
         var editBtn = root.querySelector('#poEdit');
         if (editBtn) {
             editBtn.addEventListener('click', function () {
@@ -477,8 +520,9 @@
         });
     }
 
-    function mount(el) {
+    function mount(el, opts) {
         state.root = el;
+        state.opts = opts || {};
         state.filtro = '';
         state.estado = 'todos';
         state.desde = '';

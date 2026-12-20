@@ -99,6 +99,26 @@ async function fetchMp(path: string) {
   return { ok: res.ok, status: res.status, body };
 }
 
+async function registrarVentaOnline(folio: string) {
+  try {
+    const base = String(Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "");
+    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+    if (!base || !key || !folio) return;
+    const res = await fetch(`${base}/functions/v1/registrar-venta-online`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+        apikey: key,
+      },
+      body: JSON.stringify({ folio }),
+    });
+    console.log("registrar-venta-online", res.status);
+  } catch (e) {
+    console.error("registrar-venta-online error", e instanceof Error ? e.message : "error");
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return json({ ok: true }, 204);
   if (req.method !== "POST") return json({ ok: false, error: "Método no permitido" }, 405);
@@ -143,6 +163,7 @@ Deno.serve(async (req) => {
       (estado === "pagado" || estado === "enviado" || estado === "entregado") &&
       pedido.inventario_descontado
     ) {
+      if (interno) await registrarVentaOnline(folio);
       return json({ ok: true, estado });
     }
 
@@ -189,6 +210,7 @@ Deno.serve(async (req) => {
     }
     const result = (conf || {}) as Record<string, unknown>;
     if (result.ok !== true) return json({ ok: false, error: "No se pudo confirmar" }, 409);
+    if (result.stock_ok !== false) await registrarVentaOnline(folio);
     return json({ ok: true, estado: String(result.estado || "pagado") });
   } catch (e) {
     console.error("confirm-payment", e instanceof Error ? e.message : "error");

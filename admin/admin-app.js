@@ -1339,7 +1339,9 @@
                 break;
             case 'pedidos_online':
                 if (typeof ObebeAdminPedidosOnline !== 'undefined' && ObebeAdminPedidosOnline.mount) {
-                    ObebeAdminPedidosOnline.mount(elContent);
+                    ObebeAdminPedidosOnline.mount(elContent, {
+                        onVentaRegistrada: function () { refrescarDatosTrasEditarVenta(); }
+                    });
                 } else {
                     elContent.innerHTML = '<p class="admin-msg admin-msg-error">Falta admin-pedidos-online.js</p>';
                 }

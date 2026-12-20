@@ -175,6 +175,22 @@ async function dispararCreateShipment(folio: string) {
   return { ok: res.ok, status: res.status };
 }
 
+async function dispararRegistrarVenta(folio: string) {
+  const base = String(Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!base || !key || !folio) return { ok: false, status: 0 };
+  const res = await fetch(`${base}/functions/v1/registrar-venta-online`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${key}`,
+      apikey: key,
+    },
+    body: JSON.stringify({ folio }),
+  });
+  return { ok: res.ok, status: res.status };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "GET" || req.method === "HEAD") {
     return text(200, "mp-webhook ok");
@@ -315,6 +331,13 @@ Deno.serve(async (req) => {
     if (result.stock_ok === false) {
       console.error("mp-webhook pagado sin stock", folio);
       return text(200, "paid-no-stock");
+    }
+
+    try {
+      const venta = await dispararRegistrarVenta(String(pedido.folio));
+      console.log("registrar-venta-online", venta.ok, venta.status);
+    } catch (ventaErr) {
+      console.error("registrar-venta-online error", ventaErr instanceof Error ? ventaErr.message : "error");
     }
 
     try {

@@ -1678,6 +1678,11 @@ html[data-admin-theme="light"] .admin-banner.info {
     max-height: min(52vh, 480px);
 }
 
+.admin-agotados-precio {
+    white-space: nowrap;
+    font-weight: 600;
+}
+
 .admin-inv-scroll {
     overflow: auto;
     max-height: min(70vh, 640px);
