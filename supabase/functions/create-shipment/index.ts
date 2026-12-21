@@ -48,6 +48,27 @@ function json(data: unknown, status = 200) {
   });
 }
 
+/** Avisa al cliente por correo (una sola vez por pedido; no rompe el flujo si falla). */
+async function avisarCorreoCliente(folio: string) {
+  try {
+    const base = String(Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "");
+    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+    if (!base || !key || !folio) return;
+    const res = await fetch(`${base}/functions/v1/enviar-correo-pedido`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+        apikey: key,
+      },
+      body: JSON.stringify({ folio }),
+    });
+    console.log("enviar-correo-pedido", res.status);
+  } catch (e) {
+    console.error("enviar-correo-pedido error", e instanceof Error ? e.message : "error");
+  }
+}
+
 function skydropxBase(): string {
   return String(Deno.env.get("SKYDROPX_API_BASE") || "https://api-pro.skydropx.com")
     .trim()
@@ -454,6 +475,7 @@ Deno.serve(async (req) => {
           .update({ estado: "enviado", updated_at: new Date().toISOString() })
           .eq("id", pedido.id);
       }
+      if (tracking) await avisarCorreoCliente(String(pedido.folio));
       return json({
         ok: !!(tracking || labelUrl),
         polled: true,
@@ -678,6 +700,8 @@ Deno.serve(async (req) => {
         })
         .eq("id", pedido.id);
     }
+
+    if (tracking) await avisarCorreoCliente(String(pedido.folio));
 
     return json({
       ok: true,

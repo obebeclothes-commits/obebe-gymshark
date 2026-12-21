@@ -176,6 +176,13 @@
                 '" title="Agrega el pedido a Ventas y al cliente en Clientes (no vuelve a bajar stock)">Registrar venta</button>'
             );
         }
+        if (estaPagado(p) && p.clienteEmail) {
+            acciones.push(
+                '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-correo="' +
+                esc(p.folio) + '" title="Manda al cliente el correo con sus artículos, total y guía">' +
+                (p.correoEnviado ? 'Reenviar correo' : 'Enviar correo') + '</button>'
+            );
+        }
         if (p.estado === 'pagado' || p.estado === 'enviado' || env.numeroGuia) {
             acciones.push(
                 '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-ship="' +
@@ -236,7 +243,8 @@
             td('Pedido', tagEstado(p.estado) +
                 '<div class="admin-muted-text">MP: ' + esc(p.mpStatus || '—') + '</div>' +
                 (estaPagado(p)
-                    ? '<div class="admin-muted-text">' + (p.ventaRegistrada ? 'Venta registrada' : 'Venta sin registrar') + '</div>'
+                    ? '<div class="admin-muted-text">' + (p.ventaRegistrada ? 'Venta registrada' : 'Venta sin registrar') + '</div>' +
+                      '<div class="admin-muted-text">' + (p.correoEnviado ? 'Correo enviado' : 'Correo sin enviar') + '</div>'
                     : '')) +
             td('Envío', tagEstado(env.estado || 'sin envío') +
                 '<div class="admin-muted-text">' + esc(env.numeroGuia || 'Sin guía') + '</div>' +
@@ -403,6 +411,40 @@
                         render();
                         return alertDialog({
                             title: 'No se pudo confirmar',
+                            message: (err && err.message) || String(err)
+                        });
+                    });
+                });
+            });
+        });
+
+        root.querySelectorAll('[data-correo]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var folio = b.getAttribute('data-correo');
+                var pedido = state.pedidos.find(function (x) { return x.folio === folio; }) || {};
+                confirmDialog({
+                    title: pedido.correoEnviado ? 'Reenviar correo' : 'Enviar correo',
+                    message: '¿Mandar el correo del pedido ' + folio + ' a ' + (pedido.clienteEmail || 'el cliente') + '?',
+                    confirmText: 'Enviar',
+                    cancelText: 'Cancelar',
+                    variant: 'warn',
+                    confirmSuccess: true
+                }).then(function (ok) {
+                    if (!ok) return;
+                    b.disabled = true;
+                    setMsg('Enviando correo ' + folio + '…');
+                    render();
+                    var p = backend().callAdminApi('enviarCorreoPedidoOnline', { folio: folio, force: true });
+                    var busy = dialog() && dialog().mientras ? dialog().mientras(p, 'Enviando correo…') : p;
+                    return busy.then(function (res) {
+                        if (!res || res.ok === false) throw new Error((res && res.error) || 'No se pudo enviar el correo');
+                        setMsg('Correo enviado a ' + (res.email || pedido.clienteEmail || 'el cliente') + ' (' + folio + ').');
+                        return cargar(true);
+                    }).catch(function (err) {
+                        setMsg((err && err.message) || String(err), true);
+                        render();
+                        return alertDialog({
+                            title: 'No se pudo enviar el correo',
                             message: (err && err.message) || String(err)
                         });
                     });

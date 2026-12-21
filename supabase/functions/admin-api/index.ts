@@ -1659,8 +1659,9 @@ async function getPedidosOnline(body: Record<string, unknown>) {
   let enviosByPedido = new Map<number, Record<string, unknown>>();
   let itemsByPedido = new Map<number, Record<string, unknown>[]>();
   const ventaRegistradaFolios = new Set<string>();
+  const correoEnviadoFolios = new Set<string>();
   if (ids.length) {
-    const eventos = (pedidos || []).map((p) => `venta:${p.folio}`);
+    const eventos = (pedidos || []).flatMap((p) => [`venta:${p.folio}`, `correo:${p.folio}`]);
     const { data: regs, error: rErr } = await sb
       .from("pagos_eventos")
       .select("evento_id")
@@ -1668,7 +1669,9 @@ async function getPedidosOnline(body: Record<string, unknown>) {
       .in("evento_id", eventos);
     if (rErr) throw rErr;
     for (const r of regs || []) {
-      ventaRegistradaFolios.add(String(r.evento_id || "").replace(/^venta:/, ""));
+      const eid = String(r.evento_id || "");
+      if (eid.startsWith("venta:")) ventaRegistradaFolios.add(eid.slice(6));
+      else if (eid.startsWith("correo:")) correoEnviadoFolios.add(eid.slice(7));
     }
     const { data: envios, error: eErr } = await sb
       .from("envios")
@@ -1727,6 +1730,7 @@ async function getPedidosOnline(body: Record<string, unknown>) {
       mpOrderId: p.mp_order_id,
       inventarioDescontado: p.inventario_descontado === true,
       ventaRegistrada: ventaRegistradaFolios.has(String(p.folio || "")),
+      correoEnviado: correoEnviadoFolios.has(String(p.folio || "")),
       totalCentavos: Number(p.total_centavos) || 0,
       clienteNombre: p.cliente_nombre || "",
       clienteEmail: p.cliente_email || "",
@@ -1829,6 +1833,31 @@ async function registrarVentaPedidoOnline(body: Record<string, unknown>) {
     status: res.status,
     already: data?.already === true,
     ventas: Number(data?.ventas) || 0,
+    error: data?.error || (!res.ok ? `HTTP ${res.status}` : undefined),
+  };
+}
+
+async function enviarCorreoPedidoOnline(body: Record<string, unknown>) {
+  const folio = String(body.folio || "").trim();
+  if (!folio) return { ok: false, error: "Falta folio" };
+  const base = String(Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!base || !key) return { ok: false, error: "Falta configuración interna" };
+  const res = await fetch(`${base}/functions/v1/enviar-correo-pedido`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${key}`,
+      apikey: key,
+    },
+    body: JSON.stringify({ folio, force: body.force === true }),
+  });
+  const data = await res.json().catch(() => ({}));
+  return {
+    ok: res.ok && data?.ok !== false,
+    status: res.status,
+    already: data?.already === true,
+    email: data?.email || "",
     error: data?.error || (!res.ok ? `HTTP ${res.status}` : undefined),
   };
 }
@@ -2020,6 +2049,9 @@ Deno.serve(async (req) => {
     }
     if (action === "deletePedidoOnline") {
       return json(req, await deletePedidoOnline(body, session));
+    }
+    if (action === "enviarCorreoPedidoOnline") {
+      return json(req, await enviarCorreoPedidoOnline(body));
     }
     if (action === "registrarVentaPedidoOnline") {
       return json(req, await registrarVentaPedidoOnline(body));
