@@ -9,7 +9,7 @@ Set-Location $Root
 foreach ($n in "registrar-venta-online","enviar-correo-pedido","mp-webhook","confirm-payment","create-shipment") {
     $dst = Join-Path $Root "scripts\supabase\functions\$n"
     New-Item -ItemType Directory -Force -Path $dst | Out-Null
-    Copy-Item -LiteralPath (Join-Path $Root "supabase\functions\$n\index.ts") -Destination (Join-Path $dst "index.ts") -Force
+    Copy-Item -Path (Join-Path $Root "supabase\functions\$n\*.ts") -Destination $dst -Force
 }
 
 $cli = Get-Command supabase -ErrorAction SilentlyContinue

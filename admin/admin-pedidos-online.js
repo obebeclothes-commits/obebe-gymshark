@@ -117,6 +117,62 @@
         });
     }
 
+    function filaInventarioDeItem(it) {
+        try {
+            var st = global.ObebeAdminData && global.ObebeAdminData.getEstado ? global.ObebeAdminData.getEstado() : null;
+            var filas = (st && st.filas) || [];
+            var id = Number(it.inventarioFilaId) || 0;
+            if (id) {
+                for (var i = 0; i < filas.length; i++) {
+                    if (Number(filas[i].inventarioDbId) === id) return filas[i];
+                }
+            }
+        } catch (e) { /* ignore */ }
+        return { ref: parseInt(it.ref, 10) || 0, nombre: it.nombre || '', celdas: [] };
+    }
+
+    function candidatosFotoItem(it) {
+        var cands = [];
+        var D = global.ObebeAdminData;
+        try {
+            if (D && D.candidatosImagenInventarioAdmin) {
+                cands = D.candidatosImagenInventarioAdmin(filaInventarioDeItem(it)) || [];
+            }
+        } catch (e) { cands = []; }
+        var ref = String(it.ref || '').replace(/[^\d.]/g, '');
+        if (!cands.length && ref) {
+            ['hombre', 'mujer'].forEach(function (c) {
+                ['webp', 'avif', 'jpeg', 'jpg'].forEach(function (ext) {
+                    cands.push('../' + c + '/' + ref + '.' + ext);
+                });
+            });
+        }
+        return cands;
+    }
+
+    function thumbItemHtml(it) {
+        var cands = candidatosFotoItem(it);
+        if (!cands.length) return '<span class="admin-po-thumb admin-po-thumb-empty" aria-hidden="true"></span>';
+        return '<img class="admin-po-thumb" src="' + esc(cands[0]) + '" alt="' + esc(it.nombre || 'Artículo') + '" ' +
+            'loading="lazy" decoding="async" data-candidate-step="0" data-candidates="' + esc(cands.join('|')) + '" ' +
+            'onerror="typeof adminMayoreoImgFallback===\'function\'&&adminMayoreoImgFallback(this)">';
+    }
+
+    function itemHtml(it) {
+        var qty = Number(it.cantidad) || 1;
+        var unit = Number(it.precioCentavos) || 0;
+        var detalle = [it.talla ? 'Talla ' + it.talla : '', it.color ? it.color : ''].filter(Boolean).join(' · ');
+        var precio = money(unit) + ' c/u' + (qty > 1 ? ' · subtotal ' + money(unit * qty) : '');
+        return '<div class="admin-po-item">' +
+            thumbItemHtml(it) +
+            '<div class="admin-po-item-info">' +
+            '<div class="admin-po-item-nombre">' + esc(it.nombre || '—') +
+            ' <span class="admin-po-item-qty">× ' + qty + '</span></div>' +
+            (detalle ? '<div class="admin-muted-text">' + esc(detalle) + '</div>' : '') +
+            '<div class="admin-po-item-precio">' + esc(precio) + '</div>' +
+            '</div></div>';
+    }
+
     function estaPagado(p) {
         var e = String((p && p.estado) || '');
         return e === 'pagado' || e === 'enviado' || e === 'entregado';
@@ -201,12 +257,10 @@
 
     function filaHtml(p) {
         var env = p.envio || {};
-        var items = (p.items || []).map(function (it) {
-            return esc(it.nombre) + (it.talla ? ' (' + esc(it.talla) + ')' : '') + ' ×' + it.cantidad;
-        }).join('<br>');
+        var items = (p.items || []).map(itemHtml).join('');
         var refs = (p.items || []).map(function (it) {
-            return esc(it.ref || '—');
-        }).join('<br>');
+            return '<div class="admin-po-ref-row">' + esc(it.ref || '—') + '</div>';
+        }).join('');
         var folio = String(p.folio || '');
         var elegido = !!(state.editando && state.seleccion[folio]);
         var check = '';
@@ -424,7 +478,8 @@
                 var pedido = state.pedidos.find(function (x) { return x.folio === folio; }) || {};
                 confirmDialog({
                     title: pedido.correoEnviado ? 'Reenviar correo' : 'Enviar correo',
-                    message: '¿Mandar el correo del pedido ' + folio + ' a ' + (pedido.clienteEmail || 'el cliente') + '?',
+                    message: '¿Seguro que quieres ' + (pedido.correoEnviado ? 'reenviar' : 'enviar') +
+                        ' el correo del pedido ' + folio + ' a ' + (pedido.clienteEmail || 'el cliente') + '?',
                     confirmText: 'Enviar',
                     cancelText: 'Cancelar',
                     variant: 'warn',
@@ -455,23 +510,41 @@
         root.querySelectorAll('[data-venta]').forEach(function (b) {
             b.addEventListener('click', function () {
                 var folio = b.getAttribute('data-venta');
-                b.disabled = true;
-                setMsg('Registrando venta ' + folio + '…');
-                render();
-                var p = backend().callAdminApi('registrarVentaPedidoOnline', { folio: folio });
-                var busy = dialog() && dialog().mientras ? dialog().mientras(p, 'Registrando venta…') : p;
-                busy.then(function (res) {
-                    if (!res || res.ok === false) throw new Error((res && res.error) || 'No se pudo registrar la venta');
-                    setMsg(res.already
-                        ? ('La venta de ' + folio + ' ya estaba registrada.')
-                        : ('Venta registrada: ' + folio + ' (' + (res.ventas || 0) + ' artículo(s)). El cliente ya aparece en Clientes.'));
-                    if (state.opts && typeof state.opts.onVentaRegistrada === 'function') {
-                        try { state.opts.onVentaRegistrada(res); } catch (e) { /* ignore */ }
-                    }
-                    return cargar(true);
-                }).catch(function (err) {
-                    setMsg((err && err.message) || String(err), true);
+                var pedido = state.pedidos.find(function (x) { return x.folio === folio; }) || {};
+                var nArt = (pedido.items || []).reduce(function (s, it) { return s + (Number(it.cantidad) || 0); }, 0);
+                confirmDialog({
+                    title: 'Registrar venta',
+                    message: '¿Seguro que quieres registrar la venta del pedido ' + folio +
+                        (nArt ? ' (' + nArt + ' artículo(s), ' + money(pedido.totalCentavos) + ')' : '') +
+                        '? Se agregará a Ventas y el cliente aparecerá en Clientes. No vuelve a bajar el stock.',
+                    confirmText: 'Sí, registrar',
+                    cancelText: 'Cancelar',
+                    variant: 'warn',
+                    confirmSuccess: true
+                }).then(function (ok) {
+                    if (!ok) return;
+                    b.disabled = true;
+                    setMsg('Registrando venta ' + folio + '…');
                     render();
+                    var p = backend().callAdminApi('registrarVentaPedidoOnline', { folio: folio });
+                    var busy = dialog() && dialog().mientras ? dialog().mientras(p, 'Registrando venta…') : p;
+                    return busy.then(function (res) {
+                        if (!res || res.ok === false) throw new Error((res && res.error) || 'No se pudo registrar la venta');
+                        setMsg(res.already
+                            ? ('La venta de ' + folio + ' ya estaba registrada.')
+                            : ('Venta registrada: ' + folio + ' (' + (res.ventas || 0) + ' artículo(s)). El cliente ya aparece en Clientes.'));
+                        if (state.opts && typeof state.opts.onVentaRegistrada === 'function') {
+                            try { state.opts.onVentaRegistrada(res); } catch (e) { /* ignore */ }
+                        }
+                        return cargar(true);
+                    }).catch(function (err) {
+                        setMsg((err && err.message) || String(err), true);
+                        render();
+                        return alertDialog({
+                            title: 'No se pudo registrar la venta',
+                            message: (err && err.message) || String(err)
+                        });
+                    });
                 });
             });
         });
