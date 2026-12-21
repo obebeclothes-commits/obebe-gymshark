@@ -525,6 +525,33 @@
         return '<img class="admin-ap-inv-pick-thumb" src="' + esc(url) + '" alt="" loading="lazy" onerror="adminMayoreoImgFallback(this)">';
     }
 
+    /** Foto de una prenda ya guardada en el apartado (con respaldo por # de ref si no hay fila en inventario). */
+    function thumbPrendaTabla(filaVista, p, refN) {
+        var cands = [];
+        var D = global.ObebeAdminData;
+        var fila = filaVista || { ref: refN || 0, nombre: (p && p.nombre) || '', celdas: [] };
+        try {
+            if (D && D.candidatosImagenInventarioAdmin) cands = D.candidatosImagenInventarioAdmin(fila) || [];
+        } catch (e) { cands = []; }
+        if (!cands.length && filaVista) {
+            var u = urlThumbFilaApartado(filaVista);
+            if (u) cands = D && D.candidatosUrlImagenAdmin ? D.candidatosUrlImagenAdmin(u) : [u];
+        }
+        if (!cands.length && refN) {
+            ['hombre', 'mujer'].forEach(function (c) {
+                ['webp', 'avif', 'jpeg', 'jpg'].forEach(function (ext) {
+                    cands.push('../' + c + '/' + refN + '.' + ext);
+                });
+            });
+        }
+        if (!cands.length) {
+            return '<span class="admin-ap-inv-pick-thumb admin-ap-inv-pick-thumb--empty" aria-hidden="true"></span>';
+        }
+        return '<img class="admin-ap-inv-pick-thumb" src="' + esc(cands[0]) + '" alt="' + esc((p && p.nombre) || 'Prenda') + '" ' +
+            'loading="lazy" decoding="async" data-candidate-step="0" data-candidates="' + esc(cands.join('|')) + '" ' +
+            'onerror="typeof adminMayoreoImgFallback===\'function\'&&adminMayoreoImgFallback(this)">';
+    }
+
     function pctPagado(ap) {
         var total = ObebeApartadosStore.parseMonto(ap.totalAPagar);
         if (total <= 0) return 0;
@@ -552,13 +579,15 @@
             var refN = filaVista ? (parseInt(filaVista.ref, 10) || 0) : (parseInt(p.ref, 10) || 0);
             var refHtml = refN ? ObebeAdminData.htmlRef(refN) + ' ' : '';
             return '<tr><td><span class="admin-ap-prenda-nombre-cell" title="' + esc(nombreVista) + '">' +
-                refHtml + esc(nombreVista) + '</span></td><td>' + esc(marcaVista) + '</td>' +
+                refHtml + esc(nombreVista) + '</span></td>' +
+                '<td class="admin-ap-prenda-foto-cell">' + thumbPrendaTabla(filaVista, p, refN) + '</td>' +
+                '<td>' + esc(marcaVista) + '</td>' +
                 '<td>' + esc(colorVista) + '</td><td>' + esc(tallaVista) + '</td>' +
                 '<td>' + precioLbl + '</td>' +
                 '<td>' + etiquetaEstadoPrenda(p) + '</td></tr>';
         }).join('');
         return '<div class="admin-table-wrap admin-apartado-prendas-wrap"><table class="admin-table admin-table-compact">' +
-            '<thead><tr><th>Prenda</th><th>Marca</th><th>Color</th><th>Talla</th><th>Precio</th><th>Estado</th></tr></thead><tbody>' +
+            '<thead><tr><th>Prenda</th><th>Foto</th><th>Marca</th><th>Color</th><th>Talla</th><th>Precio</th><th>Estado</th></tr></thead><tbody>' +
             rows + '</tbody></table></div>';
     }
 

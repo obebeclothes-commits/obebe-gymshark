@@ -5946,6 +5946,12 @@ body.admin-mayoreo-envio-lock {
     background: var(--admin-border);
 }
 
+.admin-apartado-prendas-wrap .admin-ap-prenda-foto-cell {
+    width: 3.4rem;
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+}
+
 .admin-ap-inv-pick-text {
     font-size: 0.82rem;
     line-height: 1.35;

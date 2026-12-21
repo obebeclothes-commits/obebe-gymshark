@@ -232,14 +232,6 @@
                 '" title="Agrega el pedido a Ventas y al cliente en Clientes (no vuelve a bajar stock)">Registrar venta</button>'
             );
         }
-        if (estaPagado(p) && p.inventarioDescontado && p.ventaRegistrada) {
-            acciones.push(
-                '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-venta="' +
-                esc(p.folio) + '" data-rehacer="1" ' +
-                'title="Borra las líneas de este pedido en Ventas y las vuelve a crear con la comisión de Mercado Pago (−4.06%)">' +
-                'Rehacer venta</button>'
-            );
-        }
         if (estaPagado(p) && p.clienteEmail) {
             acciones.push(
                 '<button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-correo="' +
@@ -518,18 +510,14 @@
         root.querySelectorAll('[data-venta]').forEach(function (b) {
             b.addEventListener('click', function () {
                 var folio = b.getAttribute('data-venta');
-                var rehacer = b.getAttribute('data-rehacer') === '1';
                 var pedido = state.pedidos.find(function (x) { return x.folio === folio; }) || {};
                 var nArt = (pedido.items || []).reduce(function (s, it) { return s + (Number(it.cantidad) || 0); }, 0);
                 confirmDialog({
-                    title: rehacer ? 'Rehacer venta' : 'Registrar venta',
-                    message: rehacer
-                        ? '¿Seguro que quieres rehacer la venta del pedido ' + folio + '? Se borrarán sus líneas actuales en Ventas ' +
-                          'y se crearán de nuevo con cada artículo −4.06% (comisión Mercado Pago). No toca el stock.'
-                        : '¿Seguro que quieres registrar la venta del pedido ' + folio +
-                          (nArt ? ' (' + nArt + ' artículo(s), ' + money(pedido.totalCentavos) + ')' : '') +
-                          '? Cada artículo se registra con −4.06% (comisión Mercado Pago). El cliente aparecerá en Clientes. No vuelve a bajar el stock.',
-                    confirmText: rehacer ? 'Sí, rehacer' : 'Sí, registrar',
+                    title: 'Registrar venta',
+                    message: '¿Seguro que quieres registrar la venta del pedido ' + folio +
+                        (nArt ? ' (' + nArt + ' artículo(s), ' + money(pedido.totalCentavos) + ')' : '') +
+                        '? Cada artículo se registra con −4.06% (comisión Mercado Pago). El cliente aparecerá en Clientes. No vuelve a bajar el stock.',
+                    confirmText: 'Sí, registrar',
                     cancelText: 'Cancelar',
                     variant: 'warn',
                     confirmSuccess: true
@@ -538,14 +526,12 @@
                     b.disabled = true;
                     setMsg('Registrando venta ' + folio + '…');
                     render();
-                    var p = backend().callAdminApi('registrarVentaPedidoOnline', { folio: folio, rehacer: rehacer });
+                    var p = backend().callAdminApi('registrarVentaPedidoOnline', { folio: folio });
                     var busy = dialog() && dialog().mientras ? dialog().mientras(p, 'Registrando venta…') : p;
                     return busy.then(function (res) {
                         if (!res || res.ok === false) throw new Error((res && res.error) || 'No se pudo registrar la venta');
                         setMsg(res.already
                             ? ('La venta de ' + folio + ' ya estaba registrada.')
-                            : rehacer
-                            ? ('Venta rehecha: ' + folio + ' (' + (res.ventas || 0) + ' artículo(s) con −4.06%).')
                             : ('Venta registrada: ' + folio + ' (' + (res.ventas || 0) + ' artículo(s)). El cliente ya aparece en Clientes.'));
                         if (state.opts && typeof state.opts.onVentaRegistrada === 'function') {
                             try { state.opts.onVentaRegistrada(res); } catch (e) { /* ignore */ }
