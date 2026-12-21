@@ -1825,7 +1825,7 @@ async function registrarVentaPedidoOnline(body: Record<string, unknown>) {
       Authorization: `Bearer ${key}`,
       apikey: key,
     },
-    body: JSON.stringify({ folio }),
+    body: JSON.stringify({ folio, rehacer: body.rehacer === true }),
   });
   const data = await res.json().catch(() => ({}));
   return {
@@ -1833,6 +1833,7 @@ async function registrarVentaPedidoOnline(body: Record<string, unknown>) {
     status: res.status,
     already: data?.already === true,
     ventas: Number(data?.ventas) || 0,
+    reemplazadas: Number(data?.reemplazadas) || 0,
     error: data?.error || (!res.ok ? `HTTP ${res.status}` : undefined),
   };
 }

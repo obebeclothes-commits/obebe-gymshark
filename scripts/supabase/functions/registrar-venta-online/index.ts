@@ -17,6 +17,9 @@ const IDX_INV_REF = 0;
 const IDX_INV_TIPO = 5;
 const IDX_INV_SEGMENTO = 19;
 
+/** Comisión Mercado Pago con IVA: cada artículo se registra con este % menos (igual que "Tarjeta crédito" en el admin). */
+const COMISION_MP = 0.0406;
+
 const VENDEDOR_ONLINE = "Tienda online";
 const CUENTA_ONLINE = "Mercado Pago";
 const RED_ONLINE = "Obebe.store";
@@ -92,6 +95,8 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: "El pedido no está pagado", estado }, 409);
     }
 
+    // rehacer=true: borra las líneas ya registradas de este pedido y las vuelve a crear (p. ej. para aplicar la comisión).
+    const rehacer = body?.rehacer === true;
     const { data: claim, error: claimErr } = await sb
       .from("pagos_eventos")
       .insert({
@@ -106,11 +111,23 @@ Deno.serve(async (req) => {
       .maybeSingle();
     if (claimErr) {
       if (String(claimErr.code || "") === "23505") {
-        return json({ ok: true, already: true, folio });
+        if (!rehacer) return json({ ok: true, already: true, folio });
+      } else {
+        throw claimErr;
       }
-      throw claimErr;
+    } else {
+      candadoId = claim ? Number(claim.id) : null;
     }
-    candadoId = claim ? Number(claim.id) : null;
+
+    let idsAnteriores: number[] = [];
+    if (rehacer) {
+      const { data: prev, error: prevErr } = await sb
+        .from("ventas_lineas")
+        .select("id")
+        .like("link", `%[[pedido:${folio}]]%`);
+      if (prevErr) throw prevErr;
+      idsAnteriores = (prev || []).map((r) => Number(r.id)).filter((n) => n > 0);
+    }
 
     const { data: items, error: iErr } = await sb
       .from("pedido_items")
@@ -144,7 +161,10 @@ Deno.serve(async (req) => {
       const ref = parseInt(String(c[IDX_INV_REF] ?? ""), 10) || 0;
       let link = `[[pedido:${folio}]]`;
       if (ref > 0) link += ` [[ref:${ref}]]`;
-      const precio = (Number(it.precio_unitario_centavos) || 0) / 100;
+      const precioLista = (Number(it.precio_unitario_centavos) || 0) / 100;
+      // Precio neto: se descuenta la comisión de Mercado Pago (4.06% con IVA) a cada artículo.
+      const precio = Math.round(precioLista * (1 - COMISION_MP) * 100) / 100;
+      if (precioLista > 0) link += ` [[orig:${precioLista}]]`;
       const qty = Math.max(1, Number(it.cantidad) || 1);
       for (let i = 0; i < qty; i++) {
         rows.push({
@@ -169,7 +189,20 @@ Deno.serve(async (req) => {
     const { error: vErr } = await sb.from("ventas_lineas").insert(rows);
     if (vErr) throw vErr;
 
-    return json({ ok: true, already: false, folio, ventas: rows.length, cliente });
+    if (idsAnteriores.length) {
+      const { error: delErr } = await sb.from("ventas_lineas").delete().in("id", idsAnteriores);
+      if (delErr) throw delErr;
+    }
+
+    return json({
+      ok: true,
+      already: false,
+      rehecha: rehacer,
+      folio,
+      ventas: rows.length,
+      reemplazadas: idsAnteriores.length,
+      cliente,
+    });
   } catch (e) {
     if (candadoId) {
       await sb.from("pagos_eventos").delete().eq("id", candadoId);
