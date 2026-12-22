@@ -3995,12 +3995,13 @@
      * Borra del inventario filas con AA/AB Apartado (ya vendidas) y las quita del histórico
      * para que no se dupliquen. No registra venta ni movimiento.
      */
-    function eliminarFilasApartadoInventarioSinHistorico() {
-        try {
-            if (localStorage.getItem(KEY_ELIMINAR_APARTADOS_SIN_HIST)) {
-                return Promise.resolve({ ok: true, omitido: true });
-            }
-        } catch (e0) { /* ignore */ }
+    function eliminarFilasApartadoInventarioSinHistorico(opts) {
+        /* Limpieza de una sola vez (dic 2026). La marca vive por navegador: en un equipo nuevo
+           volvía a correr y borraba artículos apartados nuevos. Solo corre si se pide explícito. */
+        if (!opts || !opts.forzar) {
+            try { localStorage.setItem(KEY_ELIMINAR_APARTADOS_SIN_HIST, String(Date.now())); } catch (eK) { /* */ }
+            return Promise.resolve({ ok: true, omitido: true });
+        }
         var apartados = (estado.filas || []).filter(function (f) {
             if (!f) return false;
             if (f.apartado) return true;

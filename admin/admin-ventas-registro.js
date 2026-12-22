@@ -96,7 +96,11 @@
             el.addEventListener('change', sincronizarRefDesdeArticulo);
         });
         var refInput = document.getElementById('vrRef');
-        if (refInput) refInput.addEventListener('change', aplicarArticuloDesdeRef);
+        if (refInput) {
+            refInput.addEventListener('change', aplicarArticuloDesdeRef);
+            refInput.addEventListener('input', function () { llenarListaRefs(refInput.value); });
+            refInput.addEventListener('focus', function () { llenarListaRefs(refInput.value); });
+        }
         document.addEventListener('keydown', function (ev) {
             if (ev.key === 'Escape' && modalOpen) {
                 ev.preventDefault();
@@ -281,19 +285,49 @@
                 return '<option value="' + esc(n) + '"></option>';
             }).join('');
         }
+        llenarListaRefs('');
+    }
+
+    /**
+     * Sugerencias de ref ordenadas por relevancia: ref exacta, ref que empieza con lo escrito,
+     * ref que lo contiene y al final coincidencias por nombre/color.
+     */
+    function llenarListaRefs(texto) {
         var dlR = document.getElementById('vrRefList');
-        if (dlR) {
-            var vistos = {};
-            var html = '';
-            filasInvModal().forEach(function (f) {
-                var r = parseInt(f && f.ref, 10);
-                if (!r || vistos[r]) return;
-                vistos[r] = true;
-                html += '<option value="' + r + '">' + esc(r + ' · ' + (f.nombre || '') + ' · ' +
-                    (f.color || '')) + '</option>';
-            });
-            dlR.innerHTML = html;
-        }
+        if (!dlR) return;
+        var q = normTxt(texto);
+        var esNum = /^\d+$/.test(q);
+        var vistos = {};
+        var items = [];
+        filasInvModal().forEach(function (f) {
+            var r = parseInt(f && f.ref, 10);
+            if (!r || vistos[r]) return;
+            vistos[r] = true;
+            var rs = String(r);
+            var nombre = f.nombre || '';
+            var color = f.color || '';
+            var etiqueta = r + ' · ' + nombre + ' · ' + color;
+            var prio = 9;
+            if (!q) {
+                prio = 0;
+            } else if (esNum && rs === q) {
+                prio = 0;
+            } else if (esNum && rs.indexOf(q) === 0) {
+                prio = 1;
+            } else if (esNum && rs.indexOf(q) > 0) {
+                prio = 2;
+            } else if (normTxt(nombre + ' ' + color).indexOf(q) >= 0) {
+                prio = esNum ? 3 : 1;
+            }
+            if (prio === 9) return;
+            items.push({ r: r, prio: prio, etiqueta: etiqueta });
+        });
+        items.sort(function (a, b) {
+            return a.prio - b.prio || a.r - b.r;
+        });
+        dlR.innerHTML = items.slice(0, 60).map(function (it) {
+            return '<option value="' + it.r + '">' + esc(it.etiqueta) + '</option>';
+        }).join('');
     }
 
     function openModal(mode, venta) {

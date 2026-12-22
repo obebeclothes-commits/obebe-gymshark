@@ -1524,102 +1524,27 @@
         return n;
     }
 
-    /**
-     * Una vez: vacía Compras (ya se subieron a inventario) y recuerda las refs
-     * para que detectadas/sync no las vuelvan a meter.
-     */
-    function vaciarComprasYaSubidas() {
-        try {
-            if (localStorage.getItem(KEY_VACIAR_COMPRAS_SUBIDAS)) {
-                return Promise.resolve({ ok: true, omitido: true });
-            }
-        } catch (e0) { /* ignore */ }
-        var refs = [];
-        filas.forEach(function (f) {
-            var r = refNumeroFila(f);
-            if (!isNaN(r) && r > 0) refs.push(r);
-        });
-        var det = global.OBEBE_COMPRAS_DETECTADAS || [];
-        var col = idxCols().imagen != null ? idxCols().imagen : 0;
-        det.forEach(function (row) {
-            var c = row.celdas || row;
-            var r = parseInt(c[col], 10);
-            if (!isNaN(r) && r > 0) refs.push(r);
-        });
-        marcarRefsPublicadas(refs);
-        var n = filas.length;
-        filas = [];
-        if (global.ObebeComprasStore) {
-            ObebeComprasStore.reemplazar([]);
-            filas = ObebeComprasStore.getAll();
-        }
-        if (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.reemplazarRefs) {
-            ObebeComprasEarlyStore.reemplazarRefs([]);
-        }
-        try { localStorage.setItem(KEY_VACIAR_COMPRAS_SUBIDAS, String(Date.now())); } catch (e1) { /* */ }
-        aviso = '';
-        return Promise.resolve({ ok: true, quitadas: n });
-    }
-
     var KEY_VACIAR_COMPRAS_20261211 = 'obebe_compras_vaciar_total_20261211';
-    var KEY_RESPALDO_COMPRAS_20261211 = 'obebe_compras_respaldo_20261211';
-
-    /**
-     * Una sola vez: deja Compras vacío (local + nube + early access de mayoreo).
-     * Guarda un respaldo local de las filas antes de borrar.
-     */
-    function vaciarComprasTotalUnaVez() {
-        try {
-            if (localStorage.getItem(KEY_VACIAR_COMPRAS_20261211)) return false;
-        } catch (e0) { /* ignore */ }
-        var previas = global.ObebeComprasStore ? ObebeComprasStore.getAll() : filas.slice();
-        try {
-            if (previas.length) {
-                localStorage.setItem(KEY_RESPALDO_COMPRAS_20261211, JSON.stringify(previas));
-            }
-        } catch (e1) { /* ignore */ }
-        // Evita que las filas "detectadas" del seed vuelvan a entrar solas.
-        var refsDet = [];
-        var colRef = idxCols().imagen != null ? idxCols().imagen : 0;
-        (global.OBEBE_COMPRAS_DETECTADAS || []).forEach(function (row) {
-            var c = row.celdas || row;
-            var r = parseInt(c[colRef], 10);
-            if (!isNaN(r) && r > 0) refsDet.push(r);
-        });
-        if (refsDet.length) marcarRefsPublicadas(refsDet);
-        filas = [];
-        if (global.ObebeComprasStore) {
-            ObebeComprasStore.reemplazar([]);
-            filas = ObebeComprasStore.getAll();
-        }
-        if (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.reemplazarRefs) {
-            ObebeComprasEarlyStore.reemplazarRefs([]);
-        }
-        try {
-            localStorage.setItem(KEY_VACIAR_COMPRAS_20261211, String(Date.now()));
-            localStorage.setItem(KEY_VACIAR_COMPRAS_SUBIDAS, String(Date.now()));
-        } catch (e2) { /* ignore */ }
-        aviso = '';
-        var pushNube = (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.pushComprasAhora)
-            ? ObebeAdminModulosCloud.pushComprasAhora()
-            : Promise.resolve({ ok: true });
-        Promise.resolve(pushNube).then(function () {
-            if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) {
-                return ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty({ forzarVacio: true });
-            }
-            return null;
-        }).catch(function () { /* se reintenta con el push normal de compras */ })
-            .then(function () {
-                try {
-                    document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
-                } catch (e3) { /* ignore */ }
-            });
-        return true;
-    }
 
     var KEY_SANEAR_EARLY_NUBE = 'obebe_early_nube_sanear_20261211';
 
     /** Al abrir Compras: si aquí ya no hay early access, vacía el que quedó viejo en la lista de NATY. */
+    /**
+     * Los vaciados de una sola vez (dic 2026) se marcaban por navegador: en un equipo nuevo
+     * volvían a vaciar Compras y subían la lista vacía a la nube. Ahora solo se marcan como hechos.
+     */
+    function marcarVaciadosUnaVezHechos() {
+        try {
+            var t = String(Date.now());
+            if (!localStorage.getItem(KEY_VACIAR_COMPRAS_20261211)) {
+                localStorage.setItem(KEY_VACIAR_COMPRAS_20261211, t);
+            }
+            if (!localStorage.getItem(KEY_VACIAR_COMPRAS_SUBIDAS)) {
+                localStorage.setItem(KEY_VACIAR_COMPRAS_SUBIDAS, t);
+            }
+        } catch (e) { /* ignore */ }
+    }
+
     function sanearEarlyNubeUnaVez() {
         if (hayEarlyAccessEnCompras()) return;
         if (!global.ObebeAdminMayoreoCloud || !ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) return;
@@ -1824,9 +1749,13 @@
                 return isNaN(r) || r < 1 || !refYaPublicada(r);
             });
         }
+        /* Una ref marcada como publicada solo se quita de Compras si de verdad está en el
+           inventario; si no, es un artículo vuelto a capturar y debe conservarse. */
+        var enInventario = mapaRefsInventarioActual();
         filas = filas.filter(function (f) {
             var r = refNumeroFila(f);
-            return isNaN(r) || r < 1 || !refYaPublicada(r);
+            if (isNaN(r) || r < 1 || !refYaPublicada(r)) return true;
+            return !enInventario[String(r)];
         });
     }
 
@@ -1922,13 +1851,10 @@
         function dibujar() {
             if (sesion !== mountSesion || !container) return;
             try {
-                vaciarComprasTotalUnaVez();
+                marcarVaciadosUnaVezHechos();
                 aplicarDetectadas();
                 sanearEarlyNubeUnaVez();
                 recuperarComprasDesdeInventario().then(function () {
-                    if (sesion !== mountSesion || !container) return;
-                    return vaciarComprasYaSubidas();
-                }).then(function () {
                     if (sesion !== mountSesion || !container) return;
                     pintar(container);
                     return desmarcarTodoVerdeEarlyAccess(container);
