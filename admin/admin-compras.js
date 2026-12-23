@@ -547,6 +547,10 @@
         }
         if (esColumnaAuditoria(c)) {
             var valAud = (f.celdas && f.celdas[c] != null) ? String(f.celdas[c]) : '';
+            if (!editActivo) {
+                return '<td class="admin-inv-auditoria-td"><span class="admin-inv-readonly admin-compras-auditoria-ro">' +
+                    esc(valAud) + '</span></td>';
+            }
             return '<td class="admin-inv-auditoria-td">' +
                 '<textarea class="admin-inv-cell admin-inv-auditoria admin-compras-auditoria" rows="2" ' +
                 'data-id="' + esc(f.id) + '" data-col="' + c + '" ' +
@@ -1056,6 +1060,11 @@
         return '<button type="button" class="admin-btn admin-btn-danger admin-btn-compact admin-compras-quitar-early">Quitar early access</button>';
     }
 
+    function botonPendiente() {
+        return '<button type="button" class="admin-btn admin-btn-warn admin-btn-compact admin-compras-pendiente" ' +
+            'title="Aparta todas las piezas de lo que tenga NO en Auditoría">Pendiente</button>';
+    }
+
     function renderComprasToolbar() {
         var on = editandoZona === ZONA_COMPRAS;
         var tieneEarly = hayEarlyAccessEnCompras();
@@ -1071,6 +1080,7 @@
             return '<div class="admin-compras-zone-toolbar admin-compras-zone-toolbar--edit">' +
                 '<div class="admin-compras-zone-toolbar-grp admin-compras-zone-toolbar-grp--izq">' +
                 '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact admin-compras-add-row">+ Fila</button>' +
+                botonPendiente() +
                 btnEarlyCtrl +
                 '<button type="button" class="admin-btn admin-btn-danger admin-btn-compact admin-compras-borrar">Eliminar</button>' +
                 '</div>' +
@@ -1083,6 +1093,7 @@
         return '<div class="admin-compras-zone-toolbar admin-compras-zone-toolbar--vista">' +
             '<div class="admin-compras-zone-toolbar-grp admin-compras-zone-toolbar-grp--izq">' +
             '<button type="button" class="admin-btn admin-btn-primary admin-btn-compact" id="adminComprasEditar">Editar</button>' +
+            botonPendiente() +
             btnEarlyCtrl +
             '</div>' +
             '<div class="admin-compras-zone-toolbar-grp admin-compras-zone-toolbar-grp--der">' +
@@ -1183,6 +1194,9 @@
                 }, 150);
             });
         }
+        root.querySelectorAll('.admin-compras-pendiente').forEach(function (btn) {
+            btn.addEventListener('click', function () { aplicarPendientes(root); });
+        });
         root.querySelectorAll('.admin-compras-excel').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 var list = filasActivasEnCompras();
@@ -1359,6 +1373,47 @@
             });
         });
         bindCeldas(root);
+    }
+
+    function auditoriaEsNo(f) {
+        var t = String((f.celdas && f.celdas[colAuditoria()]) || '').trim().toUpperCase();
+        t = t.normalize ? t.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : t;
+        return /^NO(\s|$|[^A-Z0-9])/.test(t);
+    }
+
+    function aplicarPendientes(root) {
+        var objetivo = filasActivasEnCompras().filter(function (f) {
+            return auditoriaEsNo(f) && !filaApartadaMayoreo(f) && stockFilaCompras(f) > 0;
+        });
+        if (!objetivo.length) {
+            setAvisoTemporal('No hay artículos con NO en Auditoría para apartar.', root, 4000);
+            return;
+        }
+        var piezas = objetivo.reduce(function (a, f) { return a + stockFilaCompras(f); }, 0);
+        ObebeAdminDialog.confirm({
+            title: 'Apartar pendientes',
+            message: 'Se apartan ' + objetivo.length + ' artículo(s) con NO en Auditoría (' + piezas +
+                ' pieza(s) en total) como APARTADO.',
+            confirmText: 'Apartar',
+            cancelText: 'Cancelar'
+        }).then(function (ok) {
+            if (!ok) return;
+            var now = Date.now();
+            objetivo.forEach(function (f) {
+                var i;
+                for (i = f.celdas.length; i < 29; i++) f.celdas.push('');
+                f.apartadoManual = true;
+                f.celdas[COL_AA_APARTADO] = ETIQUETA_APARTADO_GENERICO;
+                f.celdas[COL_AB_APARTADO] = String(stockFilaCompras(f));
+                f.actualizadoEn = now;
+                f.editadoManualEn = now;
+            });
+            persistirEnVivo();
+            if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.flushPushCompras) {
+                ObebeAdminModulosCloud.flushPushCompras();
+            }
+            setAvisoTemporal('Apartados: ' + objetivo.length + ' artículo(s), ' + piezas + ' pieza(s).', root, 5000);
+        });
     }
 
     function bindCeldas(root) {
