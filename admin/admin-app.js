@@ -1250,6 +1250,9 @@
     }
 
     function limpiarModuloAnterior() {
+        if (window.ObebeAdminModulosCloud && typeof ObebeAdminModulosCloud.flushPushCompras === 'function') {
+            ObebeAdminModulosCloud.flushPushCompras();
+        }
         if (elContent && typeof elContent._pedidosPullCleanup === 'function') {
             elContent._pedidosPullCleanup();
             elContent._pedidosPullCleanup = null;

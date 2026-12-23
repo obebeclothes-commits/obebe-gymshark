@@ -7086,3 +7086,60 @@ html[data-admin-theme="light"] .admin-po-edit.is-active {
     word-break: normal;
     padding-bottom: 0;
 }
+
+/* Compras: indicador de autoguardado en nube + columna Z Auditoría siempre editable */
+.admin-compras-top-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.admin-compras-sync-badge {
+    font-size: 0.76rem;
+    padding: 0.22rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--admin-muted, #9aa4b2);
+    user-select: none;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+[data-admin-theme="light"] .admin-compras-sync-badge {
+    border-color: rgba(0, 0, 0, 0.12);
+    background: rgba(0, 0, 0, 0.04);
+    color: #555;
+}
+
+.admin-compras-sync-badge[data-state="pending"],
+.admin-compras-sync-badge[data-state="saving"] {
+    color: #f5c542;
+    border-color: rgba(245, 197, 66, 0.4);
+    background: rgba(245, 197, 66, 0.1);
+}
+
+.admin-compras-sync-badge[data-state="saved"] {
+    color: #3dd68c;
+    border-color: rgba(61, 214, 140, 0.4);
+    background: rgba(61, 214, 140, 0.1);
+}
+
+[data-admin-theme="light"] .admin-compras-sync-badge[data-state="saved"] {
+    color: #16794b;
+}
+
+.admin-compras-sync-badge[data-state="error"] {
+    color: #ff6b6b;
+    border-color: rgba(255, 107, 107, 0.5);
+    background: rgba(255, 107, 107, 0.12);
+    cursor: pointer;
+}
+
+.admin-compras-auditoria {
+    min-width: 11.5rem;
+    min-height: 2.35rem;
+    padding: 0.3rem 0.45rem;
+    border-radius: 6px;
+}

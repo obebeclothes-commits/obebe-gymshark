@@ -677,17 +677,16 @@
             });
             guardarJson(KEY_META, metaNueva);
             guardarJson(keyMetaComprDe(k), pack.metaCompradores || {});
-            if (global.ObebeAdminModulosCloud &&
+            if (esSesionMayoreoCliente() && global.ObebeAdminModulosCloud &&
                 ObebeAdminModulosCloud.aplicarComprasEarlyEnLocal) {
                 if (pack.comprasEarly && pack.comprasEarly.length) {
                     ObebeAdminModulosCloud.aplicarComprasEarlyEnLocal(pack.comprasEarly);
                     try { localStorage.removeItem('obebe_compras_early_clear_ts'); } catch (eClr) { /* */ }
-                } else if ((Number(pack.comprasEarlyEn) > 0 || esSesionMayoreoCliente()) &&
-                    ObebeAdminModulosCloud.limpiarComprasEarlyEnLocal) {
+                } else if (ObebeAdminModulosCloud.limpiarComprasEarlyEnLocal) {
                     ObebeAdminModulosCloud.limpiarComprasEarlyEnLocal(pack.comprasEarlyEn || Date.now());
                 }
                 /* NATY: borra copias viejas de early que ya no existen en la lista de OBEBE. */
-                if (esSesionMayoreoCliente() && ObebeAdminModulosCloud.purgarSombrasEarlyMayoreo) {
+                if (ObebeAdminModulosCloud.purgarSombrasEarlyMayoreo) {
                     ObebeAdminModulosCloud.purgarSombrasEarlyMayoreo(pack.comprasEarly || []);
                 }
             }

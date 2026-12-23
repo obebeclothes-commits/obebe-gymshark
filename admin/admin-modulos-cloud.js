@@ -14,11 +14,13 @@
     var ENTREGAS_DELETED_BLOB_ID = 'obebe-entregas-deleted-blob';
     var KEY_ENTREGAS_DELETED = 'obebe_entregas_deleted_v1';
     var KEY_SUCURSALES_DELETED = 'obebe_sucursales_deleted_v1';
+    var KEY_COMPRAS_DELETED = 'obebe_compras_deleted_v1';
     var KEY_APARTADOS_DELETED = 'obebe_apartados_deleted_v1';
     var APARTADOS_DELETED_ID = 'obebe-apartados-deleted-blob';
 
     var pushTimers = {};
     var borradasPendientes = {};
+    var comprasBorradasPendientes = {};
     var apartadosBorradosPendientes = {};
 
     function canSync() {
@@ -173,12 +175,53 @@
         return filtrarSucursalesBorradas(leerLocal(KEYS.sucursales), fusionarBorradasSucursales());
     }
 
+    function leerBorradasComprasLocal() {
+        try {
+            var raw = localStorage.getItem(KEY_COMPRAS_DELETED);
+            if (!raw) return {};
+            var o = JSON.parse(raw);
+            return o && typeof o === 'object' ? o : {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function guardarBorradasComprasLocal(map) {
+        try {
+            localStorage.setItem(KEY_COMPRAS_DELETED, JSON.stringify(map || {}));
+        } catch (e) { /* ignore */ }
+    }
+
+    function fusionarBorradasCompras() {
+        var out = Object.assign({}, leerBorradasComprasLocal(), comprasBorradasPendientes);
+        var args = Array.prototype.slice.call(arguments);
+        args.forEach(function (mapa) {
+            if (!mapa || typeof mapa !== 'object') return;
+            Object.keys(mapa).forEach(function (id) {
+                var ts = Number(mapa[id]) || 0;
+                if (!out[id] || ts >= out[id]) out[id] = ts;
+            });
+        });
+        return out;
+    }
+
+    function marcarCompraBorrada(id, ts) {
+        id = String(id || '').trim();
+        if (!id) return;
+        var t = Number(ts) || Date.now();
+        comprasBorradasPendientes[id] = t;
+        var map = fusionarBorradasCompras();
+        map[id] = t;
+        guardarBorradasComprasLocal(map);
+    }
+
     function partirEntregas(arr) {
         var entregas = [];
         var lineas = [];
         var compras = [];
         var borradas = {};
         var sucursalesBorradas = {};
+        var comprasBorradas = {};
         var comprasActualizadoEn = 0;
         (arr || []).forEach(function (item) {
             if (esBlobSucursales(item)) {
@@ -193,6 +236,14 @@
                 }
             } else if (esBlobCompras(item)) {
                 if (Array.isArray(item.lineas)) compras = compras.concat(item.lineas);
+                if (item.deleted && typeof item.deleted === 'object') {
+                    Object.keys(item.deleted).forEach(function (id) {
+                        var t = Number(item.deleted[id]) || 0;
+                        if (!comprasBorradas[id] || t >= comprasBorradas[id]) {
+                            comprasBorradas[id] = t;
+                        }
+                    });
+                }
                 var ts = Number(item.actualizadoEn) || 0;
                 if (ts > comprasActualizadoEn) comprasActualizadoEn = ts;
             } else if (esBlobEntregasDeleted(item)) {
@@ -212,13 +263,15 @@
             compras: compras,
             borradas: borradas,
             sucursalesBorradas: sucursalesBorradas,
+            comprasBorradas: comprasBorradas,
             comprasActualizadoEn: comprasActualizadoEn
         };
     }
 
-    function payloadEntregas(entregas, lineas, compras, borradas, sucursalesBorradas) {
+    function payloadEntregas(entregas, lineas, compras, borradas, sucursalesBorradas, comprasBorradas) {
         var out = (entregas || []).filter(function (item) { return item && !esBlobMarcador(item); });
         sucursalesBorradas = fusionarBorradasSucursales(sucursalesBorradas, leerBorradasSucursalesLocal());
+        comprasBorradas = fusionarBorradasCompras(comprasBorradas, leerBorradasComprasLocal());
         out.push({
             id: SUCURSALES_BLOB_ID,
             _modulo: 'sucursales',
@@ -230,6 +283,7 @@
             id: COMPRAS_BLOB_ID,
             _modulo: 'compras',
             lineas: compras || [],
+            deleted: comprasBorradas,
             actualizadoEn: Date.now()
         });
         out.push({
@@ -249,10 +303,10 @@
             });
     }
 
-    function guardarEntregasCloud(entregas, lineas, compras, borradas, sucursalesBorradas) {
+    function guardarEntregasCloud(entregas, lineas, compras, borradas, sucursalesBorradas, comprasBorradas) {
         return ObebeAdminBackend.callAdminApi('setAdminModuloBlob', {
             moduleKey: 'entregas',
-            payload: payloadEntregas(entregas, lineas, compras, borradas, sucursalesBorradas)
+            payload: payloadEntregas(entregas, lineas, compras, borradas, sucursalesBorradas, comprasBorradas)
         }).then(asegurarOk);
     }
 
@@ -407,7 +461,7 @@
         });
     }
 
-    /** Solo baja las entregas. No reescribe el blob ni publica early access. */
+    /** Solo baja las entregas y compras. No reescribe el blob ni publica early access. */
     function syncEntregasSoloLectura() {
         if (!canSync()) return Promise.resolve(false);
         return leerEntregasCloud().then(function (cloud) {
@@ -417,8 +471,15 @@
                 fusionarPorId(localEntregas, cloud.entregas),
                 borradas
             );
+            var comprasBorradas = fusionarBorradasCompras(cloud.comprasBorradas, leerBorradasComprasLocal());
+            var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas);
             guardarBorradasLocal(borradas);
+            guardarBorradasComprasLocal(comprasBorradas);
             guardarLocal(KEYS.entregas, entregas);
+            guardarLocal(KEYS.compras, compras);
+            if (cloud.comprasActualizadoEn > tsComprasLocal()) {
+                guardarTsCompras(cloud.comprasActualizadoEn);
+            }
             return true;
         }).catch(function (err) {
             console.warn('[admin-modulos-cloud] sync entregas lectura', err);
@@ -458,13 +519,15 @@
                 fusionarPorId(leerLocal(KEYS.sucursales), cloud.lineas),
                 sucBorradas
             );
-            var compras = comprasMasRecientes(cloud);
+            var comprasBorradas = fusionarBorradasCompras(cloud.comprasBorradas, leerBorradasComprasLocal());
+            var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas);
             guardarBorradasLocal(borradas);
             guardarBorradasSucursalesLocal(sucBorradas);
+            guardarBorradasComprasLocal(comprasBorradas);
             guardarLocal(KEYS.entregas, entregas);
             guardarLocal(KEYS.sucursales, lineas);
             guardarLocal(KEYS.compras, compras);
-            return guardarEntregasCloud(entregas, lineas, compras, borradas, sucBorradas);
+            return guardarEntregasCloud(entregas, lineas, compras, borradas, sucBorradas, comprasBorradas);
         }).then(function () {
             if (global.ObebeAdminMayoreoCloud &&
                 ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) {
@@ -656,10 +719,12 @@
                 entregas = filtrarEntregasBorradas(entregas, borradas);
                 var sucBorradas = fusionarBorradasSucursales(cloud.sucursalesBorradas, leerBorradasSucursalesLocal());
                 var lineas = lineasSucursalesDesdeLocal();
-                var compras = fusionarPorId(leerLocal(KEYS.compras), cloud.compras);
+                var comprasBorradas = fusionarBorradasCompras(cloud.comprasBorradas, leerBorradasComprasLocal());
+                var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas);
                 guardarBorradasLocal(borradas);
                 guardarBorradasSucursalesLocal(sucBorradas);
-                return guardarEntregasCloud(entregas, lineas, compras, borradas, sucBorradas);
+                guardarBorradasComprasLocal(comprasBorradas);
+                return guardarEntregasCloud(entregas, lineas, compras, borradas, sucBorradas, comprasBorradas);
             }).catch(function (err) {
                 console.warn('[admin-modulos-cloud] push entregas', err);
             });
@@ -681,9 +746,11 @@
                     partirEntregas(leerLocal(KEYS.entregas)).entregas,
                     borradas
                 );
-                var compras = fusionarPorId(leerLocal(KEYS.compras), cloud.compras);
+                var comprasBorradas = fusionarBorradasCompras(cloud.comprasBorradas, leerBorradasComprasLocal());
+                var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas);
                 guardarBorradasSucursalesLocal(sucBorradas);
-                return guardarEntregasCloud(entregas, lineas, compras, borradas, sucBorradas);
+                guardarBorradasComprasLocal(comprasBorradas);
+                return guardarEntregasCloud(entregas, lineas, compras, borradas, sucBorradas, comprasBorradas);
             }).catch(function (err) {
                 console.warn('[admin-modulos-cloud] push sucursales', err);
             });
@@ -703,19 +770,80 @@
         try { localStorage.setItem('obebe_compras_ts_v1', String(n || 0)); } catch (e) { /* ignore */ }
     }
 
-    function comprasMasRecientes(cloud) {
-        var localTs = tsComprasLocal();
-        var cloudTs = (cloud && cloud.comprasActualizadoEn) || 0;
-        if (cloudTs > localTs) {
-            guardarTsCompras(cloudTs);
-            return cloud.compras || [];
+    function tieneDatosUsuarioCompra(c) {
+        if (!c) return false;
+        var celdas = Array.isArray(c.celdas) ? c.celdas : [];
+        if (String(celdas[25] || '').trim()) return true;
+        if (String(celdas[26] || '').trim()) return true;
+        if (String(celdas[27] || '').trim()) return true;
+        if (c.apartadoManual || c.earlyAccess || c.enTienda) return true;
+        return false;
+    }
+
+    function elegirFilaCompra(a, b) {
+        if (!a) return b;
+        if (!b) return a;
+        var manA = Number(a.editadoManualEn) || 0;
+        var manB = Number(b.editadoManualEn) || 0;
+        if (manA || manB) {
+            return manB > manA ? b : a;
         }
-        return leerLocal(KEYS.compras);
+        var datA = tieneDatosUsuarioCompra(a);
+        var datB = tieneDatosUsuarioCompra(b);
+        if (datA && !datB) return a;
+        if (datB && !datA) return b;
+        return tsRegistro(b) > tsRegistro(a) ? b : a;
+    }
+
+    function filtrarComprasBorradas(lista, borradas) {
+        borradas = borradas || {};
+        return (lista || []).filter(function (c) {
+            if (!c || !c.id) return false;
+            var delAt = Number(borradas[c.id]) || 0;
+            if (!delAt) return true;
+            var ts = Math.max(tsRegistro(c), Number(c.editadoManualEn) || 0);
+            return ts > delAt;
+        });
+    }
+
+    /**
+     * Fusiona Compras fila por fila (por id) en vez de reemplazar toda la tabla en bloque.
+     * Así una semilla recién cargada en un navegador nuevo nunca borra auditorías o ediciones de Supabase.
+     */
+    function fusionarCompras(localArr, cloudArr, borradas) {
+        var map = Object.create(null);
+        var orden = [];
+        function poner(item) {
+            if (!item || !item.id) return;
+            if (!Object.prototype.hasOwnProperty.call(map, item.id)) {
+                orden.push(item.id);
+                map[item.id] = item;
+            } else {
+                map[item.id] = elegirFilaCompra(map[item.id], item);
+            }
+        }
+        (cloudArr || []).forEach(poner);
+        (localArr || []).forEach(poner);
+        var list = orden.map(function (id) { return map[id]; });
+        return filtrarComprasBorradas(list, borradas);
+    }
+
+    function emitirEstadoComprasSync(estado, msg) {
+        try {
+            if (typeof document !== 'undefined' && document.dispatchEvent) {
+                document.dispatchEvent(new CustomEvent('obebe-compras-sync-status', {
+                    detail: { estado: estado, msg: msg || '', ts: Date.now() }
+                }));
+            }
+        } catch (e) { /* ignore */ }
     }
 
     function pushComprasAhora() {
-        if (!canSync()) return Promise.resolve({ ok: false, offline: true });
-        var compras = leerLocal(KEYS.compras);
+        if (!canSync()) {
+            emitirEstadoComprasSync('offline', 'Guardado local (sin sesión en nube)');
+            return Promise.resolve({ ok: false, offline: true });
+        }
+        emitirEstadoComprasSync('saving', 'Guardando en nube…');
         return leerEntregasCloud().then(function (cloud) {
             var borradas = fusionarBorradas(cloud.borradas);
             var entregas = filtrarEntregasBorradas(
@@ -724,34 +852,73 @@
             );
             var sucBorradas = fusionarBorradasSucursales(cloud.sucursalesBorradas, leerBorradasSucursalesLocal());
             var lineas = lineasSucursalesDesdeLocal();
+            var comprasBorradas = fusionarBorradasCompras(cloud.comprasBorradas, leerBorradasComprasLocal());
+            var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas);
             guardarBorradasSucursalesLocal(sucBorradas);
-            return guardarEntregasCloud(entregas, lineas, compras, borradas, sucBorradas).then(function () {
+            guardarBorradasComprasLocal(comprasBorradas);
+            guardarLocal(KEYS.compras, compras);
+            return guardarEntregasCloud(entregas, lineas, compras, borradas, sucBorradas, comprasBorradas).then(function () {
+                guardarTsCompras(Date.now());
+                emitirEstadoComprasSync('saved', 'Guardado ✓');
                 return { ok: true, compras: (compras || []).length };
             });
         }).catch(function (err) {
+            var emsg = (err && err.message) || String(err);
             console.warn('[admin-modulos-cloud] push compras ahora', err);
-            return { ok: false, error: (err && err.message) || String(err) };
+            emitirEstadoComprasSync('error', 'Error nube: ' + emsg);
+            return { ok: false, error: emsg };
         });
+    }
+
+    /* Un solo envío a la vez: si llega otro cambio mientras sube, se reenvía al terminar
+       (dos envíos en paralelo podían dejar en la nube la versión más vieja). */
+    var pushComprasOtraVez = false;
+
+    function ejecutarPushComprasConEarly() {
+        if (pushComprasProm) {
+            pushComprasOtraVez = true;
+            return pushComprasProm;
+        }
+        pushComprasProm = pushComprasAhora().then(function (res) {
+            if (global.ObebeAdminMayoreoCloud &&
+                ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) {
+                return ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty().then(function () {
+                    return res;
+                });
+            }
+            return res;
+        }).catch(function () { return null; }).then(function (r) {
+            pushComprasProm = null;
+            if (pushComprasOtraVez) {
+                pushComprasOtraVez = false;
+                return ejecutarPushComprasConEarly();
+            }
+            return r;
+        });
+        return pushComprasProm;
     }
 
     function programarPushCompras() {
         if (!canSync()) return;
+        emitirEstadoComprasSync('pending', 'Guardando…');
         if (pushTimers.compras) clearTimeout(pushTimers.compras);
         pushTimers.compras = setTimeout(function () {
             pushTimers.compras = null;
-            pushComprasProm = pushComprasAhora().then(function () {
-                if (global.ObebeAdminMayoreoCloud &&
-                    ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) {
-                    return ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty();
-                }
-            }).catch(function () { return null; }).then(function (r) {
-                pushComprasProm = null;
-                return r;
-            });
-        }, 700);
+            ejecutarPushComprasConEarly();
+        }, 450);
     }
 
     var pushComprasProm = null;
+
+    /** Si hay un guardado pendiente en el timer (p. ej. al cerrar o cambiar de pestaña), lo envía ya. */
+    function flushPushCompras() {
+        if (pushTimers.compras) {
+            clearTimeout(pushTimers.compras);
+            pushTimers.compras = null;
+            return ejecutarPushComprasConEarly();
+        }
+        return Promise.resolve(pushComprasProm).catch(function () { return null; });
+    }
 
     /** Cancela el guardado diferido de Compras que aún no salió y espera al que ya esté en curso. */
     function cancelarYEsperarPushCompras() {
@@ -760,6 +927,19 @@
             pushTimers.compras = null;
         }
         return Promise.resolve(pushComprasProm).catch(function () { return null; });
+    }
+
+    if (typeof window !== 'undefined' && window.addEventListener) {
+        window.addEventListener('pagehide', function () {
+            flushPushCompras();
+        });
+    }
+    if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'hidden') {
+                flushPushCompras();
+            }
+        });
     }
 
     function marcarEntregaBorrada(id) {
@@ -869,6 +1049,9 @@
         syncCompras: syncEntregasYSucursales,
         syncComprasParaMayoreoCliente: syncComprasParaMayoreoCliente,
         pushComprasAhora: pushComprasAhora,
+        flushPushCompras: flushPushCompras,
+        fusionarCompras: fusionarCompras,
+        marcarCompraBorrada: marcarCompraBorrada,
         cancelarYEsperarPushCompras: cancelarYEsperarPushCompras,
         purgarSombrasEarlyMayoreo: purgarSombrasEarlyMayoreo,
         aplicarComprasEarlyEnLocal: aplicarComprasEarlyEnLocal,

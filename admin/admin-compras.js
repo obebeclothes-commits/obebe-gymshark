@@ -2,6 +2,7 @@
     'use strict';
 
     var COL_FOTO = 9;
+    var COL_AUDITORIA_DEFAULT = 25;
     /** Columna AA · texto "Apartado" (o cliente mayoreo legacy). */
     var COL_CLIENTE_MAYOREO = 26;
     var COL_AA_APARTADO = 26;
@@ -11,12 +12,62 @@
     var ZONA_COMPRAS = 'compras';
     var filas = [];
     var filtroCompras = '';
+    var ordenAuditoria = null;
     var editandoZona = null;
     var snapshotEdicionCompras = null;
+    var huboCambiosEnEdicion = false;
     var mountSesion = 0;
     var aviso = '';
     var avisoTimer = null;
     var subiendo = false;
+    var syncEstado = { estado: 'idle', msg: '' };
+
+    function colAuditoria() {
+        if (global.ObebeInventarioColumnas && ObebeInventarioColumnas.COL_AUDITORIA != null) {
+            return ObebeInventarioColumnas.COL_AUDITORIA;
+        }
+        var idx = idxCols();
+        return idx.auditoria != null ? idx.auditoria : COL_AUDITORIA_DEFAULT;
+    }
+
+    function esColumnaAuditoria(c) {
+        return c === colAuditoria();
+    }
+
+    function actualizarBadgeSyncDom() {
+        if (typeof document === 'undefined') return;
+        var el = document.getElementById('adminComprasSyncBadge');
+        if (!el) return;
+        var est = syncEstado.estado || 'idle';
+        el.setAttribute('data-state', est);
+        if (!syncEstado.msg) {
+            el.textContent = 'Autoguardado activo';
+            el.title = 'Todo cambio en Auditoría o Editar se guarda solo en este navegador y en Supabase.';
+            return;
+        }
+        el.textContent = syncEstado.msg;
+        el.title = est === 'error'
+            ? 'Clic para reintentar subida a Supabase'
+            : 'Estado de sincronización en la nube';
+    }
+
+    if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('obebe-compras-sync-status', function (ev) {
+            var d = (ev && ev.detail) || {};
+            var hora = '';
+            try {
+                var dt = new Date(d.ts || Date.now());
+                hora = ' ' + String(dt.getHours()).padStart(2, '0') + ':' +
+                    String(dt.getMinutes()).padStart(2, '0') + ':' +
+                    String(dt.getSeconds()).padStart(2, '0');
+            } catch (e) { /* ignore */ }
+            syncEstado = {
+                estado: d.estado || 'idle',
+                msg: d.estado === 'saved' ? ('Guardado en nube ✓' + hora) : (d.msg || '')
+            };
+            actualizarBadgeSyncDom();
+        });
+    }
 
     function setAvisoTemporal(msg, root, ms) {
         aviso = msg || '';
@@ -259,7 +310,7 @@
             syncFilaCompras(f);
         });
         if (dirtyFoto && global.ObebeComprasStore) {
-            ObebeComprasStore.reemplazar(filas);
+            ObebeComprasStore.reemplazar(filas, { silencioso: true });
             filas = ObebeComprasStore.getAll();
         }
         sincronizarEarlyStoreDesdeFilas();
@@ -303,17 +354,34 @@
             .replace(/admin-inv-cell-otro/g, 'admin-inv-cell-otro admin-compras-cell-otro');
     }
 
+    function persistirEnVivo() {
+        if (global.ObebeComprasStore) {
+            ObebeComprasStore.reemplazar(filas);
+        }
+    }
+
     function aplicarCambioCompras(root, f, col, valor) {
         if (!f) return;
         var Ui = global.ObebeAdminCamposUi;
-        if (Ui && Ui.normalizarValorColumnaInventario) {
-            valor = Ui.normalizarValorColumnaInventario(col, valor);
-        } else if (Ui && Ui.esColumnaCatalogoMayus && Ui.esColumnaCatalogoMayus(col)) {
-            valor = String(valor || '').trim().toUpperCase();
+        if (!esColumnaAuditoria(col)) {
+            if (Ui && Ui.normalizarValorColumnaInventario) {
+                valor = Ui.normalizarValorColumnaInventario(col, valor);
+            } else if (Ui && Ui.esColumnaCatalogoMayus && Ui.esColumnaCatalogoMayus(col)) {
+                valor = String(valor || '').trim().toUpperCase();
+            }
+        } else {
+            valor = String(valor == null ? '' : valor);
         }
+        if (!f.celdas) f.celdas = [];
+        while (f.celdas.length <= col) f.celdas.push('');
+        if (String(f.celdas[col] || '') === String(valor || '')) return;
         f.celdas[col] = valor;
         syncFilaCompras(f);
-        f.actualizadoEn = Date.now();
+        var now = Date.now();
+        f.actualizadoEn = now;
+        f.editadoManualEn = now;
+        if (editandoZona === ZONA_COMPRAS) huboCambiosEnEdicion = true;
+        persistirEnVivo();
         var idx = idxCols();
         var colTotal = idx.total != null ? idx.total : 8;
         var colBruto = idx.costoBruto != null ? idx.costoBruto : 11;
@@ -461,6 +529,14 @@
         if (c === COL_AA_APARTADO) {
             return htmlSelectClienteApartado(f);
         }
+        if (esColumnaAuditoria(c)) {
+            var valAud = (f.celdas && f.celdas[c] != null) ? String(f.celdas[c]) : '';
+            return '<td class="admin-inv-auditoria-td">' +
+                '<textarea class="admin-inv-cell admin-inv-auditoria admin-compras-auditoria" rows="2" ' +
+                'data-id="' + esc(f.id) + '" data-col="' + c + '" ' +
+                'placeholder="Llegó / No llegó / nota…" ' +
+                'aria-label="Comentario auditoría">' + esc(valAud) + '</textarea></td>';
+        }
         var Ui = global.ObebeAdminCamposUi;
         var idx = idxCols();
         var val = f.celdas[c] == null ? '' : String(f.celdas[c]);
@@ -546,7 +622,36 @@
         if (c === COL_AA_APARTADO) return 'Apartado';
         var titulo = (enc[c] || '').trim();
         if (/^(no\.?\s*)?imagen|^ref$|^#$/i.test(titulo)) titulo = 'Ref';
+        if (esColumnaAuditoria(c) && !titulo) titulo = 'COMENTARIO AUDITORIA';
         return titulo;
+    }
+
+    function etiquetaOrdenAuditoria() {
+        if (ordenAuditoria === 'desc') return ' ↓';
+        if (ordenAuditoria === 'asc') return ' ↑';
+        return '';
+    }
+
+    function ciclarOrdenAuditoria() {
+        if (!ordenAuditoria) ordenAuditoria = 'desc';
+        else if (ordenAuditoria === 'desc') ordenAuditoria = 'asc';
+        else ordenAuditoria = null;
+    }
+
+    function ordenarPorAuditoria(list) {
+        if (!ordenAuditoria) return list;
+        var col = colAuditoria();
+        var copia = (list || []).slice();
+        copia.sort(function (a, b) {
+            var ta = String((a.celdas && a.celdas[col]) || '').trim();
+            var tb = String((b.celdas && b.celdas[col]) || '').trim();
+            if (!ta && !tb) return 0;
+            if (!ta) return 1;
+            if (!tb) return -1;
+            var cmp = ta.localeCompare(tb, 'es', { sensitivity: 'base', numeric: true });
+            return ordenAuditoria === 'desc' ? -cmp : cmp;
+        });
+        return copia;
     }
 
     function filaApartadaMayoreo(f) {
@@ -577,7 +682,7 @@
         return t;
     }
 
-    /** Ref, nombre, talla, color, marca y segmento: lo que se busca normalmente. */
+    /** Ref, nombre, talla, color, marca, segmento y auditoría: lo que se busca normalmente. */
     function textoPrincipalBusqueda(f) {
         var c = f.celdas || [];
         var idx = idxCols();
@@ -587,7 +692,8 @@
             idx.talla != null ? idx.talla : 3,
             idx.color != null ? idx.color : 4,
             idx.marca != null ? idx.marca : 6,
-            idx.segmento != null ? idx.segmento : 19
+            idx.segmento != null ? idx.segmento : 19,
+            colAuditoria()
         ];
         return normBusqueda(cols.map(function (i) { return c[i] || ''; }).join(' '));
     }
@@ -830,12 +936,22 @@
         var n = lista.length;
         var pzas = 0;
         var apart = 0;
+        var aud = 0;
+        var cAud = colAuditoria();
         lista.forEach(function (f) {
             pzas += numCelda(f.celdas && f.celdas[2]);
             if (filaApartadaMayoreo(f)) apart += 1;
+            if (String((f.celdas && f.celdas[cAud]) || '').trim()) aud += 1;
         });
         var extra = apart ? ' · ' + apart + ' apartado(s) mayoreo' : '';
+        if (aud) extra += ' · ' + aud + ' con auditoría';
         return n + ' en Compras · ' + pzas + ' pzas' + extra;
+    }
+
+    function actualizarConteoDom(root) {
+        if (!root) return;
+        var el = root.querySelector('.admin-inv-stock-count');
+        if (el) el.textContent = textoConteoCompras(filasActivasEnCompras());
     }
 
     function celdaExcel(v) {
@@ -897,8 +1013,13 @@
 
     function renderToolbar() {
         var editLabel = editandoZona === ZONA_COMPRAS ? 'Editando compras' : 'Pedidos en camino';
-        return '<div class="admin-inv-toolbar">' +
+        var syncTxt = syncEstado.msg || 'Autoguardado activo';
+        var syncSt = syncEstado.estado || 'idle';
+        return '<div class="admin-inv-toolbar admin-compras-top-toolbar">' +
             '<span class="admin-inv-modo' + (editandoZona ? ' admin-inv-modo-edit' : '') + '">' + esc(editLabel) + '</span>' +
+            '<span class="admin-compras-sync-badge" id="adminComprasSyncBadge" data-state="' + esc(syncSt) + '" ' +
+            'title="Todo cambio en Auditoría o Editar se guarda automáticamente en este equipo y en Supabase">' +
+            esc(syncTxt) + '</span>' +
             '</div>' +
             (aviso ? '<p class="admin-banner">' + esc(aviso) + '</p>' : '');
     }
@@ -963,8 +1084,14 @@
         cols.forEach(function (c) {
             var letra = c === COL_AA_APARTADO ? 'AA'
                 : (c === COL_AB_APARTADO ? 'AB' : ObebeAdminData.colLetter(c));
-            thLetters += '<th class="admin-inv-th-letter">' + esc(letra) + '</th>';
-            thSheet += '<th class="admin-inv-th-title">' + esc(tituloCol(enc, c)) + '</th>';
+            var esAud = esColumnaAuditoria(c);
+            var clsExtra = esAud ? ' admin-inv-col-auditoria admin-inv-th-sortable' : '';
+            var sortLbl = esAud ? etiquetaOrdenAuditoria() : '';
+            var sortAttr = esAud
+                ? ' data-compras-sort-aud="1" role="button" tabindex="0" title="Ordenar por Comentario auditoría (con nota primero)"'
+                : '';
+            thLetters += '<th class="admin-inv-th-letter' + clsExtra + '"' + sortAttr + '>' + esc(letra) + esc(sortLbl) + '</th>';
+            thSheet += '<th class="admin-inv-th-title' + clsExtra + '"' + sortAttr + '>' + esc(tituloCol(enc, c)) + esc(sortLbl) + '</th>';
         });
         var sel = editActivo ? '<th class="admin-inv-sel"></th>' : '';
         var head = '<tr class="admin-inv-head-letters">' + sel + '<th class="admin-inv-row">#</th>' + thLetters + '</tr>' +
@@ -1003,7 +1130,7 @@
     }
 
     function renderAllGrids() {
-        var list = filasActivasEnCompras();
+        var list = ordenarPorAuditoria(filasActivasEnCompras());
         return '<div class="admin-compras-grids">' + renderGridTabla(list, {
             visibles: idsVisiblesCompras(list, filtroCompras),
             emptyMsg: 'No hay compras pendientes. Corre el script de detección o usa + Fila en Editar.'
@@ -1081,6 +1208,27 @@
                 subirComprasAInventario(root);
             });
         });
+        var badgeSync = root.querySelector('#adminComprasSyncBadge');
+        if (badgeSync) {
+            badgeSync.addEventListener('click', function () {
+                if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.pushComprasAhora) {
+                    ObebeAdminModulosCloud.pushComprasAhora();
+                }
+            });
+        }
+        root.querySelectorAll('[data-compras-sort-aud]').forEach(function (th) {
+            th.addEventListener('click', function () {
+                ciclarOrdenAuditoria();
+                pintar(root);
+            });
+            th.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    ciclarOrdenAuditoria();
+                    pintar(root);
+                }
+            });
+        });
         var edit = root.querySelector('#adminComprasEditar');
         if (edit) edit.addEventListener('click', function () {
             /* Copia para poder deshacer (eliminar / + Fila / cambios) con Cancelar. */
@@ -1089,25 +1237,55 @@
             } catch (eSnap) {
                 snapshotEdicionCompras = null;
             }
+            huboCambiosEnEdicion = false;
             editandoZona = ZONA_COMPRAS;
             pintar(root);
         });
-        function cancelarEdicion() {
+        function ejecutarCancelarEdicion() {
             editandoZona = null;
+            huboCambiosEnEdicion = false;
             if (snapshotEdicionCompras && global.ObebeComprasStore) {
                 ObebeComprasStore.reemplazar(snapshotEdicionCompras);
             }
             snapshotEdicionCompras = null;
             filas = ObebeComprasStore.getAll();
+            if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.flushPushCompras) {
+                ObebeAdminModulosCloud.flushPushCompras();
+            }
+            pintar(root);
+        }
+        function cancelarEdicion() {
+            if (huboCambiosEnEdicion && snapshotEdicionCompras && global.ObebeAdminDialog) {
+                ObebeAdminDialog.confirm({
+                    title: '¿Descartar cambios de esta edición?',
+                    message: 'Tus cambios ya estaban autoguardados. Si pulsas Descartar se restaurará cómo estaba antes de pulsar Editar.',
+                    confirmText: 'Descartar cambios',
+                    cancelText: 'Seguir editando',
+                    variant: 'danger'
+                }).then(function (ok) {
+                    if (ok) ejecutarCancelarEdicion();
+                });
+                return;
+            }
+            editandoZona = null;
+            huboCambiosEnEdicion = false;
+            snapshotEdicionCompras = null;
             pintar(root);
         }
         var canc = root.querySelector('#adminComprasCancelar');
         if (canc) canc.addEventListener('click', cancelarEdicion);
         function guardarEdicion() {
-            filas.forEach(function (f) { syncFilaCompras(f); f.actualizadoEn = Date.now(); });
+            var now = Date.now();
+            filas.forEach(function (f) {
+                syncFilaCompras(f);
+            });
             persistir();
             snapshotEdicionCompras = null;
+            huboCambiosEnEdicion = false;
             editandoZona = null;
+            if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.flushPushCompras) {
+                ObebeAdminModulosCloud.flushPushCompras();
+            }
             pintar(root);
         }
         var guard = root.querySelector('#adminComprasGuardar');
@@ -1120,12 +1298,16 @@
                 for (i = 0; i < 29; i++) vacia.push('');
                 vacia[idx.imagen != null ? idx.imagen : 0] = String(siguienteRefCompras());
                 vacia[idx.stock != null ? idx.stock : 2] = '1';
+                var now = Date.now();
                 var nueva = {
-                    id: 'com-man-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+                    id: 'com-man-' + now + '-' + Math.random().toString(36).slice(2, 6),
                     celdas: vacia,
-                    actualizadoEn: Date.now()
+                    actualizadoEn: now,
+                    editadoManualEn: now
                 };
                 filas.push(nueva);
+                huboCambiosEnEdicion = true;
+                persistir();
                 pintar(root);
             });
         });
@@ -1139,7 +1321,8 @@
                     if (tr && tr.hidden) return;
                     ids[cb.getAttribute('data-id')] = true;
                 });
-                var n = Object.keys(ids).length;
+                var listaIds = Object.keys(ids);
+                var n = listaIds.length;
                 if (!n) return;
                 ObebeAdminDialog.confirm({
                     title: '¿Quitar de compras?',
@@ -1149,7 +1332,12 @@
                     variant: 'danger'
                 }).then(function (ok) {
                     if (!ok) return;
+                    if (global.ObebeComprasStore && ObebeComprasStore.marcarEliminadas) {
+                        ObebeComprasStore.marcarEliminadas(listaIds);
+                    }
                     filas = filas.filter(function (f) { return !ids[f.id]; });
+                    huboCambiosEnEdicion = true;
+                    persistir();
                     pintar(root);
                 });
             });
@@ -1161,6 +1349,25 @@
         if (editandoZona && global.ObebeAdminCamposUi) {
             ObebeAdminCamposUi.bindSelectOtros(root);
         }
+        root.querySelectorAll('.admin-compras-auditoria').forEach(function (ta) {
+            if (ta._comprasAudBound) return;
+            ta._comprasAudBound = true;
+            function guardarAud() {
+                var f = filaPorId(ta.getAttribute('data-id'));
+                var col = parseInt(ta.getAttribute('data-col'), 10);
+                if (!f || isNaN(col)) return;
+                aplicarCambioCompras(root, f, col, ta.value);
+                actualizarConteoDom(root);
+            }
+            ta.addEventListener('input', guardarAud);
+            ta.addEventListener('change', guardarAud);
+            ta.addEventListener('blur', function () {
+                guardarAud();
+                if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.flushPushCompras) {
+                    ObebeAdminModulosCloud.flushPushCompras();
+                }
+            });
+        });
         root.querySelectorAll('.admin-compras-apartado-qty').forEach(function (inp) {
             if (inp._comprasApartadoBound) return;
             inp._comprasApartadoBound = true;
@@ -1168,7 +1375,9 @@
                 var f = filaPorId(inp.getAttribute('data-id'));
                 if (!f) return;
                 setCantidadApartado(f, inp.value);
-                f.actualizadoEn = Date.now();
+                var now = Date.now();
+                f.actualizadoEn = now;
+                f.editadoManualEn = now;
                 persistir();
                 pintar(root);
             });
@@ -1180,15 +1389,29 @@
                 var f = filaPorId(sel.getAttribute('data-id'));
                 if (!f) return;
                 setClienteApartado(f, sel.value);
-                f.actualizadoEn = Date.now();
+                var now = Date.now();
+                f.actualizadoEn = now;
+                f.editadoManualEn = now;
                 persistir();
                 pintar(root);
             });
         });
         root.querySelectorAll('.admin-compras-cell').forEach(function (input) {
-            if (input._comprasBound) return;
+            if (input._comprasBound || input.classList.contains('admin-compras-auditoria')) return;
             input._comprasBound = true;
+            var timerCell = null;
+            input.addEventListener('input', function () {
+                if (timerCell) clearTimeout(timerCell);
+                timerCell = setTimeout(function () {
+                    timerCell = null;
+                    var f = filaPorId(input.getAttribute('data-id'));
+                    var col = parseInt(input.getAttribute('data-col'), 10);
+                    if (!f || isNaN(col)) return;
+                    aplicarCambioCompras(root, f, col, input.value);
+                }, 200);
+            });
             input.addEventListener('change', function () {
+                if (timerCell) { clearTimeout(timerCell); timerCell = null; }
                 var f = filaPorId(input.getAttribute('data-id'));
                 var col = parseInt(input.getAttribute('data-col'), 10);
                 if (!f || isNaN(col)) return;
@@ -1212,14 +1435,16 @@
         root.querySelectorAll('.admin-compras-cell-otro').forEach(function (inp) {
             if (inp._comprasBound) return;
             inp._comprasBound = true;
-            inp.addEventListener('change', function () {
+            function syncOtro() {
                 var row = inp.closest('tr');
                 var col = parseInt(inp.getAttribute('data-col'), 10);
                 var sel = row ? row.querySelector('.admin-compras-cell-select[data-col="' + col + '"]') : null;
                 var f = filaPorId(inp.getAttribute('data-id'));
                 if (!f || !sel) return;
                 aplicarCambioCompras(root, f, col, leerValorSelectCompras(sel));
-            });
+            }
+            inp.addEventListener('input', syncOtro);
+            inp.addEventListener('change', syncOtro);
         });
     }
 
@@ -1491,11 +1716,14 @@
             pzas += quitar;
         });
         filas = nuevas;
+        try { localStorage.setItem(KEY_QUITAR_VENDIDAS_NATY, String(Date.now())); } catch (e1) { /* */ }
+        if (!quitadas && !restadas) {
+            return Promise.resolve({ ok: true, quitadas: 0, restadas: 0, pzas: 0 });
+        }
         if (global.ObebeComprasEarlyStore && refsTocadas.length) {
             ObebeComprasEarlyStore.quitarRefs(refsTocadas);
         }
         persistir();
-        try { localStorage.setItem(KEY_QUITAR_VENDIDAS_NATY, String(Date.now())); } catch (e1) { /* */ }
         var partes = [];
         if (quitadas) partes.push('se quitaron ' + quitadas + ' ref(s)');
         if (restadas) partes.push('se restaron piezas en ' + restadas + ' ref(s)');
@@ -1609,6 +1837,12 @@
             }
             if (!localStorage.getItem(KEY_VACIAR_COMPRAS_SUBIDAS)) {
                 localStorage.setItem(KEY_VACIAR_COMPRAS_SUBIDAS, t);
+            }
+            if (!localStorage.getItem(KEY_QUITAR_VERDE_TODO)) {
+                localStorage.setItem(KEY_QUITAR_VERDE_TODO, t);
+            }
+            if (!localStorage.getItem(KEY_QUITAR_VENDIDAS_NATY)) {
+                localStorage.setItem(KEY_QUITAR_VENDIDAS_NATY, t);
             }
         } catch (e) { /* ignore */ }
     }
@@ -1914,37 +2148,63 @@
             .catch(function () { /* se queda con lo que ya cargó el script */ });
     }
 
+    function usuarioEditandoCeldaEnDom(root) {
+        if (!root || typeof document === 'undefined') return false;
+        var a = document.activeElement;
+        if (!a || !root.contains(a)) return false;
+        return a.classList && (
+            a.classList.contains('admin-compras-auditoria') ||
+            a.classList.contains('admin-compras-cell') ||
+            a.classList.contains('admin-compras-cell-select') ||
+            a.classList.contains('admin-compras-cell-otro')
+        );
+    }
+
     function mount(container) {
         var sesion = ++mountSesion;
-        function dibujar() {
+        marcarVaciadosUnaVezHechos();
+
+        /* Si ya había filas locales guardadas, se pueden mostrar al instante SIN absorber semillas nuevas
+           ni tocar timestamps, mientras baja primero la verdad de Supabase. */
+        var localesPrevias = global.ObebeComprasStore ? ObebeComprasStore.getAll() : [];
+        if (localesPrevias && localesPrevias.length) {
+            filas = localesPrevias;
+            try {
+                pintar(container);
+            } catch (e0) { /* ignore */ }
+        } else if (container) {
+            container.innerHTML = '<div class="admin-loading">Sincronizando compras con la nube…</div>';
+        }
+
+        var syncP = (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.syncCompras)
+            ? ObebeAdminModulosCloud.syncCompras().catch(function () { return false; })
+            : Promise.resolve(false);
+
+        Promise.all([traerDetectadas(), syncP]).then(function () {
             if (sesion !== mountSesion || !container) return;
             try {
                 marcarVaciadosUnaVezHechos();
+                /* Si el usuario ya empezó a escribir mientras terminaba la red, fusionar en memoria sin pisar su cursor. */
+                if (usuarioEditandoCeldaEnDom(container)) {
+                    if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.fusionarCompras && global.ObebeComprasStore) {
+                        var borradasMap = ObebeComprasStore.leerBorradasLocal ? ObebeComprasStore.leerBorradasLocal() : {};
+                        filas = ObebeAdminModulosCloud.fusionarCompras(filas, ObebeComprasStore.getAll(), borradasMap);
+                    }
+                    return;
+                }
                 aplicarDetectadas();
                 sanearEarlyNubeUnaVez();
-                recuperarComprasDesdeInventario().then(function () {
+                return recuperarComprasDesdeInventario().then(function () {
                     if (sesion !== mountSesion || !container) return;
-                    pintar(container);
-                    return desmarcarTodoVerdeEarlyAccess(container);
-                }).then(function () {
-                    if (sesion !== mountSesion || !container) return;
-                    return quitarVendidasNatyDeCompras(container);
+                    if (!usuarioEditandoCeldaEnDom(container)) {
+                        pintar(container);
+                    }
                 });
             } catch (err) {
                 container.innerHTML = '<p class="admin-banner">No se pudo mostrar Compras. ' +
                     esc(err && err.message) + '</p>';
             }
-        }
-        if (global.OBEBE_COMPRAS_DETECTADAS && global.OBEBE_COMPRAS_DETECTADAS.length) {
-            dibujar();
-        } else {
-            container.innerHTML = '<div class="admin-loading">Cargando compras…</div>';
-        }
-        traerDetectadas().then(dibujar);
-        var syncP = (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.syncCompras)
-            ? ObebeAdminModulosCloud.syncCompras()
-            : Promise.resolve();
-        syncP.then(dibujar, dibujar);
+        });
     }
 
     global.ObebeAdminCompras = {
