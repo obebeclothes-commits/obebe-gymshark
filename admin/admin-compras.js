@@ -234,39 +234,19 @@
         return filasInventarioCatalogo().concat(filas);
     }
 
-    var KEY_DOLAR = 'obebe_compras_dolar_v1';
-
-    function leerDolarCompras() {
-        try {
-            var o = JSON.parse(localStorage.getItem(KEY_DOLAR) || 'null');
-            if (o && Number(o.valor) > 0) return { valor: Number(o.valor), ts: Number(o.ts) || 0 };
-        } catch (e) { /* ignore */ }
-        var cfg = cfgCotizador();
-        return { valor: Number(cfg && cfg.valorDolar) > 0 ? Number(cfg.valorDolar) : 18.9, ts: 0 };
-    }
-
-    function valorDolarCompras() {
-        return leerDolarCompras().valor;
-    }
-
-    function guardarDolarCompras(valor) {
-        try {
-            localStorage.setItem(KEY_DOLAR, JSON.stringify({ valor: valor, ts: Date.now() }));
-        } catch (e) { /* ignore */ }
-    }
-
-    /** Costo neto = USD x valor del dólar + 40 de envío. Retail = neto + 30% del neto (a decenas). */
+    /* Valor del dólar y envío: los del Cotizador. */
     function netoDesdeUsd(usd) {
-        var envio = Number(cfgCotizador().envio);
-        if (!isFinite(envio) || envio < 0) envio = 40;
-        return Math.round(usd * valorDolarCompras() + envio);
+        var cfg = cfgCotizador();
+        var dolar = Number(cfg && cfg.valorDolar) > 0 ? Number(cfg.valorDolar) : 18.9;
+        var envio = Number(cfg && cfg.envio) >= 0 ? Number(cfg.envio) : 40;
+        return Math.round(usd * dolar + envio);
     }
 
     function retailDesdeNeto(neto) {
         return Math.ceil((neto * 1.3) / 10) * 10;
     }
 
-    function recalcular(celdas, forzarRetail) {
+    function recalcular(celdas) {
         var idx = idxCols();
         var colStock = idx.stock != null ? idx.stock : 2;
         var colPrecio = idx.precio != null ? idx.precio : 7;
@@ -275,19 +255,20 @@
         var colInversion = idx.inversion != null ? idx.inversion : 13;
         var colMargen = idx.margen != null ? idx.margen : 14;
 
+        /* Autollenado solo para artículos nuevos (celdas vacías): neto = USD x dólar + envío;
+           retail = neto + 30%. Lo que ya tiene valor no se toca. */
         var usd = usdDesdeCeldas(celdas, idx);
-        var netoMxn;
-        if (usd > 0) {
+        var netoMxn = numCelda(celdas[colNeto]);
+        if (usd > 0 && netoMxn <= 0) {
             netoMxn = netoDesdeUsd(usd);
             celdas[colNeto] = fmtMoney(netoMxn);
-            if (forzarRetail || numCelda(celdas[colPrecio]) <= 0) {
-                celdas[colPrecio] = String(retailDesdeNeto(netoMxn));
-            }
+        }
+        if (usd > 0 && netoMxn > 0 && numCelda(celdas[colPrecio]) <= 0) {
+            celdas[colPrecio] = String(retailDesdeNeto(netoMxn));
         }
         var retail = numCelda(celdas[colPrecio]);
 
         if (usd <= 0) {
-            netoMxn = numCelda(celdas[colNeto]);
             if (retail > 0 && celdaNetoPareceUsd(netoMxn, retail)) {
                 netoMxn = netoMxnDesdeRetail(retail);
                 celdas[colNeto] = fmtMoney(netoMxn);
@@ -351,7 +332,7 @@
         sincronizarEarlyStoreDesdeFilas();
     }
 
-    function syncFilaCompras(f, forzarRetail) {
+    function syncFilaCompras(f) {
         if (!f || !f.celdas) return;
         var Ui = global.ObebeAdminCamposUi;
         var idx = idxCols();
@@ -362,7 +343,7 @@
             f.celdas[idx.tipo] = Ui.normalizarValorColumnaInventario(idx.tipo, f.celdas[idx.tipo]);
             f.celdas[idx.marca] = Ui.normalizarValorColumnaInventario(idx.marca, f.celdas[idx.marca]);
         }
-        recalcular(f.celdas, forzarRetail);
+        recalcular(f.celdas);
     }
 
     function siguienteRefCompras() {
@@ -411,7 +392,7 @@
         while (f.celdas.length <= col) f.celdas.push('');
         if (String(f.celdas[col] || '') === String(valor || '')) return;
         f.celdas[col] = valor;
-        syncFilaCompras(f, col === (idxCols().costoBruto != null ? idxCols().costoBruto : 11));
+        syncFilaCompras(f);
         var now = Date.now();
         f.actualizadoEn = now;
         f.editadoManualEn = now;
@@ -1055,9 +1036,6 @@
             '<span class="admin-compras-sync-badge" id="adminComprasSyncBadge" data-state="' + esc(syncSt) + '" ' +
             'title="Todo cambio en Auditoría o Editar se guarda automáticamente en este equipo y en Supabase">' +
             esc(syncTxt) + '</span>' +
-            '<button type="button" class="admin-btn admin-btn-ghost admin-btn-compact" id="adminComprasDolar" ' +
-            'title="Costo neto = USD x dólar + 40 de envío. Retail = neto + 30%">Valor del dólar: $' +
-            esc(valorDolarCompras().toFixed(2)) + '</button>' +
             '</div>' +
             (aviso ? '<p class="admin-banner">' + esc(aviso) + '</p>' : '');
     }
@@ -1246,44 +1224,6 @@
                 subirComprasAInventario(root);
             });
         });
-        var btnDolar = root.querySelector('#adminComprasDolar');
-        if (btnDolar) {
-            btnDolar.addEventListener('click', function () {
-                var actual = valorDolarCompras();
-                var txt = global.prompt('¿En cuánto salió el dólar? (pesos por dólar)', String(actual));
-                if (txt == null) return;
-                var nuevo = numCelda(txt);
-                if (!(nuevo > 0) || nuevo > 1000) {
-                    setAvisoTemporal('Valor de dólar no válido.', root, 3000);
-                    return;
-                }
-                var cuantas = filas.filter(function (f) {
-                    return usdDesdeCeldas(f.celdas || [], idxCols()) > 0;
-                }).length;
-                ObebeAdminDialog.confirm({
-                    title: 'Dólar a $' + nuevo.toFixed(2),
-                    message: 'Se recalculan costo neto (USD x dólar + 40 de envío) y precio retail (neto + 30%) de ' +
-                        cuantas + ' artículo(s) que tienen USD.',
-                    confirmText: 'Recalcular',
-                    cancelText: 'Cancelar'
-                }).then(function (ok) {
-                    if (!ok) return;
-                    guardarDolarCompras(nuevo);
-                    var now = Date.now();
-                    filas.forEach(function (f) {
-                        if (!f.celdas || usdDesdeCeldas(f.celdas, idxCols()) <= 0) return;
-                        recalcular(f.celdas, true);
-                        f.actualizadoEn = now;
-                        f.editadoManualEn = now;
-                    });
-                    persistirEnVivo();
-                    if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.flushPushCompras) {
-                        ObebeAdminModulosCloud.flushPushCompras();
-                    }
-                    setAvisoTemporal('Dólar a $' + nuevo.toFixed(2) + ': ' + cuantas + ' artículo(s) recalculados.', root, 4000);
-                });
-            });
-        }
         var badgeSync = root.querySelector('#adminComprasSyncBadge');
         if (badgeSync) {
             badgeSync.addEventListener('click', function () {
