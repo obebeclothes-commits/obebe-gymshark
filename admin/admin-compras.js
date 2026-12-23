@@ -1835,7 +1835,7 @@
         if (global.OBEBE_COMPRAS_DETECTADAS && global.OBEBE_COMPRAS_DETECTADAS.length) {
             return Promise.resolve();
         }
-        return fetch('compras-detectadas.js?v=20261166', { cache: 'no-store' })
+        return fetch('compras-detectadas.js?v=20261222', { cache: 'no-store' })
             .then(function (r) { return r.text(); })
             .then(function (text) {
                 var i = text.indexOf('[');
