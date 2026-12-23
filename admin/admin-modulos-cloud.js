@@ -223,6 +223,7 @@
         var sucursalesBorradas = {};
         var comprasBorradas = {};
         var comprasActualizadoEn = 0;
+        var comprasDolar = null;
         (arr || []).forEach(function (item) {
             if (esBlobSucursales(item)) {
                 if (Array.isArray(item.lineas)) lineas = lineas.concat(item.lineas);
@@ -246,6 +247,7 @@
                 }
                 var ts = Number(item.actualizadoEn) || 0;
                 if (ts > comprasActualizadoEn) comprasActualizadoEn = ts;
+                if (item.valorDolar && Number(item.valorDolar.valor) > 0) comprasDolar = item.valorDolar;
             } else if (esBlobEntregasDeleted(item)) {
                 if (item.deleted && typeof item.deleted === 'object') {
                     Object.keys(item.deleted).forEach(function (id) {
@@ -264,8 +266,32 @@
             borradas: borradas,
             sucursalesBorradas: sucursalesBorradas,
             comprasBorradas: comprasBorradas,
-            comprasActualizadoEn: comprasActualizadoEn
+            comprasActualizadoEn: comprasActualizadoEn,
+            comprasDolar: comprasDolar
         };
+    }
+
+    var KEY_COMPRAS_DOLAR = 'obebe_compras_dolar_v1';
+
+    function leerDolarComprasLocal() {
+        try {
+            var o = JSON.parse(localStorage.getItem(KEY_COMPRAS_DOLAR) || 'null');
+            if (o && Number(o.valor) > 0) return { valor: Number(o.valor), ts: Number(o.ts) || 0 };
+        } catch (e) { /* ignore */ }
+        return null;
+    }
+
+    /** Gana el valor del dólar más reciente (nube o local). */
+    function fusionarDolarCompras(cloudDolar) {
+        if (!cloudDolar || !(Number(cloudDolar.valor) > 0)) return;
+        var loc = leerDolarComprasLocal();
+        if (!loc || (Number(cloudDolar.ts) || 0) > loc.ts) {
+            try {
+                localStorage.setItem(KEY_COMPRAS_DOLAR, JSON.stringify({
+                    valor: Number(cloudDolar.valor), ts: Number(cloudDolar.ts) || 0
+                }));
+            } catch (e) { /* ignore */ }
+        }
     }
 
     function payloadEntregas(entregas, lineas, compras, borradas, sucursalesBorradas, comprasBorradas) {
@@ -284,6 +310,7 @@
             _modulo: 'compras',
             lineas: compras || [],
             deleted: comprasBorradas,
+            valorDolar: leerDolarComprasLocal(),
             actualizadoEn: Date.now()
         });
         out.push({
@@ -299,7 +326,9 @@
         return ObebeAdminBackend.callAdminApi('getAdminModuloBlob', { moduleKey: 'entregas' })
             .then(asegurarOk)
             .then(function (res) {
-                return partirEntregas(Array.isArray(res.payload) ? res.payload : []);
+                var parte = partirEntregas(Array.isArray(res.payload) ? res.payload : []);
+                fusionarDolarCompras(parte.comprasDolar);
+                return parte;
             });
     }
 
