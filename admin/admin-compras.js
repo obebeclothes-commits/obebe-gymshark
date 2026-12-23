@@ -550,7 +550,6 @@
             return '<td class="admin-inv-auditoria-td">' +
                 '<textarea class="admin-inv-cell admin-inv-auditoria admin-compras-auditoria" rows="2" ' +
                 'data-id="' + esc(f.id) + '" data-col="' + c + '" ' +
-                'placeholder="Llegó / No llegó / nota…" ' +
                 'aria-label="Comentario auditoría">' + esc(valAud) + '</textarea></td>';
         }
         var Ui = global.ObebeAdminCamposUi;
@@ -610,7 +609,8 @@
         if (Ui && Ui.esColumnaCatalogoMayus && Ui.esColumnaCatalogoMayus(c)) {
             inputVal = Ui.normalizarValorColumnaInventario(c, inputVal);
         }
-        return '<td><input type="text" class="admin-inv-cell admin-compras-cell" data-id="' + esc(f.id) +
+        var claseNombre = c === idx.nombre ? ' admin-compras-cell--nombre' : '';
+        return '<td><input type="text" class="admin-inv-cell admin-compras-cell' + claseNombre + '" data-id="' + esc(f.id) +
             '" data-col="' + c + '" value="' + esc(inputVal) + '"></td>';
     }
 
