@@ -571,14 +571,71 @@
         return '';
     }
 
-    function coincideFiltroCompras(f, q) {
-        q = String(q || '').trim().toLowerCase();
-        if (!q) return true;
-        var blob = (f.celdas || []).join(' ').toLowerCase();
-        var tokens = q.split(/\s+/).filter(Boolean);
-        if (!tokens.length) return true;
-        if (tokens.length === 1) return blob.indexOf(tokens[0]) >= 0;
-        return tokens.every(function (t) { return blob.indexOf(t) >= 0; });
+    function normBusqueda(s) {
+        var t = String(s == null ? '' : s).toLowerCase();
+        try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) { /* ignore */ }
+        return t;
+    }
+
+    /** Ref, nombre, talla, color, marca y segmento: lo que se busca normalmente. */
+    function textoPrincipalBusqueda(f) {
+        var c = f.celdas || [];
+        var idx = idxCols();
+        var cols = [
+            idx.imagen != null ? idx.imagen : 0,
+            idx.nombre != null ? idx.nombre : 1,
+            idx.talla != null ? idx.talla : 3,
+            idx.color != null ? idx.color : 4,
+            idx.marca != null ? idx.marca : 6,
+            idx.segmento != null ? idx.segmento : 19
+        ];
+        return normBusqueda(cols.map(function (i) { return c[i] || ''; }).join(' '));
+    }
+
+    /**
+     * Ids de filas que coinciden. Si alguna fila tiene todas las palabras en ref/nombre/talla/
+     * color/marca, solo se muestran esas; si ninguna, se busca en todas las columnas.
+     */
+    function idsVisiblesCompras(list, q) {
+        var out = Object.create(null);
+        var tokens = normBusqueda(q).trim().split(/\s+/).filter(Boolean);
+        if (!tokens.length) {
+            list.forEach(function (f) { out[f.id] = true; });
+            return out;
+        }
+        /* Palabras de 1–2 letras (tallas como "m" o "xl") solo cuentan completas. */
+        var cortas = tokens.map(function (t) {
+            if (t.length > 2) return null;
+            return new RegExp('(^|[^a-z0-9])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9])');
+        });
+        function todas(txt) {
+            return tokens.every(function (t, i) {
+                return cortas[i] ? cortas[i].test(txt) : txt.indexOf(t) >= 0;
+            });
+        }
+        var principales = list.filter(function (f) { return todas(textoPrincipalBusqueda(f)); });
+        var elegidas = principales.length ? principales : list.filter(function (f) {
+            return todas(normBusqueda((f.celdas || []).join(' ')));
+        });
+        elegidas.forEach(function (f) { out[f.id] = true; });
+        return out;
+    }
+
+    /** Filtra la tabla ya pintada sin redibujarla (evita trabas al escribir). */
+    function aplicarFiltroComprasEnDom(root) {
+        if (!root) return;
+        var ids = idsVisiblesCompras(filasActivasEnCompras(), filtroCompras);
+        var n = 0;
+        root.querySelectorAll('tr[data-compras-id]').forEach(function (tr) {
+            var ok = !!ids[tr.getAttribute('data-compras-id')];
+            tr.hidden = !ok;
+            if (!ok) return;
+            n += 1;
+            var num = tr.querySelector('td.admin-inv-row');
+            if (num) num.textContent = String(n);
+        });
+        var vacio = root.querySelector('tr.admin-compras-sin-resultados');
+        if (vacio) vacio.hidden = n > 0 || !root.querySelector('tr[data-compras-id]');
     }
 
     function hayPendientesSinEarly() {
@@ -678,12 +735,6 @@
 
     function filasActivasEnCompras() {
         return filas.filter(function (f) { return !f.enTienda; });
-    }
-
-    function filasComprasVisibles() {
-        return filasActivasEnCompras().filter(function (f) {
-            return coincideFiltroCompras(f, filtroCompras);
-        });
     }
 
     function filasYaEnTienda() {
@@ -919,7 +970,11 @@
         var head = '<tr class="admin-inv-head-letters">' + sel + '<th class="admin-inv-row">#</th>' + thLetters + '</tr>' +
             '<tr class="admin-inv-head-sheet">' + sel + '<th class="admin-inv-row"></th>' + thSheet + '</tr>';
         var vacio = opts.emptyMsg || 'Sin filas.';
-        var body = (list || []).map(function (f, i) {
+        var visibles = opts.visibles || null;
+        var nVisible = 0;
+        var body = (list || []).map(function (f) {
+            var ok = !visibles || !!visibles[f.id];
+            if (ok) nVisible += 1;
             var check = editActivo
                 ? '<td class="admin-inv-sel"><input type="checkbox" class="admin-compras-sel" data-id="' + esc(f.id) + '"></td>'
                 : '';
@@ -929,10 +984,14 @@
                 }
                 return renderCeldaCompras(f, c, editActivo);
             }).join('');
-            return '<tr' + claseFilaCompras(f) + '>' + check + '<td class="admin-inv-row">' + (i + 1) + '</td>' + tds + '</tr>';
+            return '<tr data-compras-id="' + esc(f.id) + '"' + claseFilaCompras(f) + (ok ? '' : ' hidden') + '>' +
+                check + '<td class="admin-inv-row">' + (ok ? nVisible : '') + '</td>' + tds + '</tr>';
         }).join('');
         if (!body) {
             body = '<tr><td colspan="' + (cols.length + 2) + '">' + esc(vacio) + '</td></tr>';
+        } else {
+            body += '<tr class="admin-compras-sin-resultados"' + (nVisible ? ' hidden' : '') + '><td colspan="' +
+                (cols.length + 2) + '">Sin resultados para esa búsqueda.</td></tr>';
         }
         var titulo = '<div class="admin-compras-section-head">' +
             '<p class="admin-muted-text admin-inv-stock-count">' + esc(textoConteoCompras(filasActivasEnCompras())) + '</p>' +
@@ -944,7 +1003,9 @@
     }
 
     function renderAllGrids() {
-        return '<div class="admin-compras-grids">' + renderGridTabla(filasComprasVisibles(), {
+        var list = filasActivasEnCompras();
+        return '<div class="admin-compras-grids">' + renderGridTabla(list, {
+            visibles: idsVisiblesCompras(list, filtroCompras),
             emptyMsg: 'No hay compras pendientes. Corre el script de detección o usa + Fila en Editar.'
         }) + '</div>';
     }
@@ -969,9 +1030,14 @@
     function bind(root) {
         var buscar = root.querySelector('#adminComprasBuscar');
         if (buscar) {
+            var timerBuscar = null;
             buscar.addEventListener('input', function () {
-                filtroCompras = buscar.value || '';
-                pintar(root);
+                if (timerBuscar) clearTimeout(timerBuscar);
+                timerBuscar = setTimeout(function () {
+                    timerBuscar = null;
+                    filtroCompras = buscar.value || '';
+                    aplicarFiltroComprasEnDom(root);
+                }, 150);
             });
         }
         root.querySelectorAll('.admin-compras-excel').forEach(function (btn) {
@@ -1069,6 +1135,8 @@
                 var scope = section || root;
                 var ids = {};
                 scope.querySelectorAll('.admin-compras-sel:checked').forEach(function (cb) {
+                    var tr = cb.closest('tr');
+                    if (tr && tr.hidden) return;
                     ids[cb.getAttribute('data-id')] = true;
                 });
                 var n = Object.keys(ids).length;

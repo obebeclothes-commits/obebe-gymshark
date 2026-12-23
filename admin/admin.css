@@ -7017,6 +7017,10 @@ html[data-admin-theme="light"] .admin-po-edit.is-active {
     padding-right: 1rem;
 }
 
+.admin-compras-wrap tr[hidden] {
+    display: none !important;
+}
+
 .admin-cli-detalle-meta-row .admin-vr-edit-buscador[hidden] {
     display: none;
 }
