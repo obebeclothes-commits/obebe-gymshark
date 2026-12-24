@@ -472,7 +472,7 @@
                 borradas
             );
             var comprasBorradas = fusionarBorradasCompras(cloud.comprasBorradas, leerBorradasComprasLocal());
-            var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas);
+            var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas, cloud.comprasActualizadoEn);
             guardarBorradasLocal(borradas);
             guardarBorradasComprasLocal(comprasBorradas);
             guardarLocal(KEYS.entregas, entregas);
@@ -520,7 +520,7 @@
                 sucBorradas
             );
             var comprasBorradas = fusionarBorradasCompras(cloud.comprasBorradas, leerBorradasComprasLocal());
-            var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas);
+            var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas, cloud.comprasActualizadoEn);
             guardarBorradasLocal(borradas);
             guardarBorradasSucursalesLocal(sucBorradas);
             guardarBorradasComprasLocal(comprasBorradas);
@@ -720,7 +720,7 @@
                 var sucBorradas = fusionarBorradasSucursales(cloud.sucursalesBorradas, leerBorradasSucursalesLocal());
                 var lineas = lineasSucursalesDesdeLocal();
                 var comprasBorradas = fusionarBorradasCompras(cloud.comprasBorradas, leerBorradasComprasLocal());
-                var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas);
+                var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas, cloud.comprasActualizadoEn);
                 guardarBorradasLocal(borradas);
                 guardarBorradasSucursalesLocal(sucBorradas);
                 guardarBorradasComprasLocal(comprasBorradas);
@@ -747,7 +747,7 @@
                     borradas
                 );
                 var comprasBorradas = fusionarBorradasCompras(cloud.comprasBorradas, leerBorradasComprasLocal());
-                var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas);
+                var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas, cloud.comprasActualizadoEn);
                 guardarBorradasSucursalesLocal(sucBorradas);
                 guardarBorradasComprasLocal(comprasBorradas);
                 return guardarEntregasCloud(entregas, lineas, compras, borradas, sucBorradas, comprasBorradas);
@@ -810,11 +810,33 @@
      * Fusiona Compras fila por fila (por id) en vez de reemplazar toda la tabla en bloque.
      * Así una semilla recién cargada en un navegador nuevo nunca borra auditorías o ediciones de Supabase.
      */
-    function fusionarCompras(localArr, cloudArr, borradas) {
+    function idsSemillaCompras() {
+        var out = Object.create(null);
+        (global.OBEBE_COMPRAS_DETECTADAS || []).forEach(function (row) {
+            if (row && row.id) out[row.id] = true;
+        });
+        return out;
+    }
+
+    /**
+     * cloudTs (opcional): última escritura de Compras en la nube. Una fila que solo existe en local
+     * y es más vieja que esa escritura ya fue quitada en la nube: no se resucita
+     * (salvo semillas vigentes de compras-detectadas.js).
+     */
+    function fusionarCompras(localArr, cloudArr, borradas, cloudTs) {
         var map = Object.create(null);
         var orden = [];
+        var enNube = Object.create(null);
+        var hayNube = Array.isArray(cloudArr) && cloudArr.length > 0;
+        var tsNube = Number(cloudTs) || 0;
+        var semillas = hayNube && tsNube ? idsSemillaCompras() : null;
+        (cloudArr || []).forEach(function (c) { if (c && c.id) enNube[c.id] = true; });
         function poner(item) {
             if (!item || !item.id) return;
+            if (semillas && !enNube[item.id] && !semillas[item.id]) {
+                var tsFila = Math.max(tsRegistro(item), Number(item.editadoManualEn) || 0);
+                if (tsFila <= tsNube) return;
+            }
             if (!Object.prototype.hasOwnProperty.call(map, item.id)) {
                 orden.push(item.id);
                 map[item.id] = item;
@@ -853,7 +875,7 @@
             var sucBorradas = fusionarBorradasSucursales(cloud.sucursalesBorradas, leerBorradasSucursalesLocal());
             var lineas = lineasSucursalesDesdeLocal();
             var comprasBorradas = fusionarBorradasCompras(cloud.comprasBorradas, leerBorradasComprasLocal());
-            var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas);
+            var compras = fusionarCompras(leerLocal(KEYS.compras), cloud.compras, comprasBorradas, cloud.comprasActualizadoEn);
             guardarBorradasSucursalesLocal(sucBorradas);
             guardarBorradasComprasLocal(comprasBorradas);
             guardarLocal(KEYS.compras, compras);

@@ -2133,6 +2133,41 @@
         });
     }
 
+    /* Una vez: quita de Compras las filas viejas que reaparecieron (no están en compras-detectadas.js
+       ni son filas agregadas a mano desde el 22/12/2026). Deja marca de borrado para que no vuelvan. */
+    var KEY_LIMPIEZA_VIEJAS = 'obebe_compras_limpieza_viejas_20261224';
+    var DESDE_FILAS_MANUALES = new Date(2026, 11, 22).getTime();
+
+    function limpiarFilasViejasUnaVez() {
+        try {
+            if (localStorage.getItem(KEY_LIMPIEZA_VIEJAS)) return false;
+        } catch (e0) { return false; }
+        var det = global.OBEBE_COMPRAS_DETECTADAS || [];
+        if (!det.length || !filas.length) return false;
+        var validas = Object.create(null);
+        det.forEach(function (row) { if (row && row.id) validas[row.id] = true; });
+        var viejas = filas.filter(function (f) {
+            if (!f || !f.id || validas[f.id] || f.enTienda) return false;
+            var m = /^com-man-(\d+)/.exec(f.id);
+            if (m && Number(m[1]) >= DESDE_FILAS_MANUALES) return false;
+            return true;
+        });
+        try { localStorage.setItem(KEY_LIMPIEZA_VIEJAS, String(Date.now())); } catch (e1) { /* ignore */ }
+        if (!viejas.length || viejas.length > 80) return false;
+        var ids = viejas.map(function (f) { return f.id; });
+        var quitar = Object.create(null);
+        ids.forEach(function (id) { quitar[id] = true; });
+        if (global.ObebeComprasStore && ObebeComprasStore.marcarEliminadas) {
+            ObebeComprasStore.marcarEliminadas(ids);
+        }
+        filas = filas.filter(function (f) { return !quitar[f.id]; });
+        persistirEnVivo();
+        if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.flushPushCompras) {
+            ObebeAdminModulosCloud.flushPushCompras();
+        }
+        return true;
+    }
+
     function refsParaRecuperarCompras() {
         var refs = [];
         var map = global.ObebeComprasEarlyStore ? ObebeComprasEarlyStore.leerTodos() : {};
@@ -2265,6 +2300,7 @@
                     return;
                 }
                 aplicarDetectadas();
+                limpiarFilasViejasUnaVez();
                 sanearEarlyNubeUnaVez();
                 return recuperarComprasDesdeInventario().then(function () {
                     if (sesion !== mountSesion || !container) return;
