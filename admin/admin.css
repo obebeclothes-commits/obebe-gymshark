@@ -7166,3 +7166,52 @@ html[data-admin-theme="light"] .admin-po-edit.is-active {
 .admin-compras-wrap .admin-compras-readonly--nombre::-webkit-scrollbar {
     display: none;
 }
+
+/* Ventas: foto junto al artículo; el nombre se desliza hacia los lados sin mostrar barra. */
+.admin-table-ventas td.admin-venta-col-articulo {
+    max-width: none;
+    min-width: 0;
+    overflow: visible;
+}
+
+.admin-venta-art {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.admin-venta-thumb {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    object-fit: cover;
+    border-radius: 6px;
+    background: var(--admin-surface);
+}
+
+.admin-venta-thumb--empty {
+    display: block;
+    background: var(--admin-border);
+}
+
+.admin-venta-art-txt {
+    display: block;
+    width: 12rem;
+    max-width: 12rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.admin-venta-art-txt::-webkit-scrollbar {
+    display: none;
+}
+
+@media (max-width: 899px) {
+    .admin-venta-art-txt {
+        width: 8.5rem;
+        max-width: 8.5rem;
+    }
+}

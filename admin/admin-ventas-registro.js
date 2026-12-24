@@ -628,6 +628,36 @@
             ' de ' + (pack.maxPage + 1) + '</span></div>';
     }
 
+    /** Miniatura del artículo vendido (por # de ref; prueba hombre/mujer y varias extensiones). */
+    function thumbVenta(v, refV) {
+        var D = global.ObebeAdminData;
+        var cands = [];
+        var seg = /muj/i.test(String(v.segmento || '')) ? 'Mujer' : 'Hombre';
+        var fila = {
+            ref: refV || 0,
+            nombre: v.nombre || '',
+            marca: v.marca || '',
+            segmento: seg,
+            celdas: [],
+            soloComprasEarly: true
+        };
+        try {
+            if (refV && D && D.candidatosImagenInventarioAdmin) cands = D.candidatosImagenInventarioAdmin(fila) || [];
+        } catch (e) { cands = []; }
+        if (!cands.length && refV) {
+            var carpetas = seg === 'Mujer' ? ['mujer', 'hombre'] : ['hombre', 'mujer'];
+            carpetas.forEach(function (c) {
+                ['webp', 'avif', 'jpeg', 'jpg'].forEach(function (ext) {
+                    cands.push('../' + c + '/' + refV + '.' + ext);
+                });
+            });
+        }
+        if (!cands.length) return '<span class="admin-venta-thumb admin-venta-thumb--empty" aria-hidden="true"></span>';
+        return '<img class="admin-venta-thumb" src="' + esc(cands[0]) + '" alt="" loading="lazy" decoding="async" ' +
+            'data-candidate-step="0" data-candidates="' + esc(cands.join('|')) + '" ' +
+            'onerror="typeof adminMayoreoImgFallback===\'function\'&&adminMayoreoImgFallback(this)">';
+    }
+
     function tablaHtml(ventas, editable) {
         var pack = packPaginaVentas(ventas);
         var slice = pack.slice;
@@ -671,7 +701,8 @@
             return '<tr data-venta-id="' + id + '"' + marcada + '>' + editCell + sel +
                 '<td>' + esc(ObebeAdminData.formatoFecha(v.fechaIso, v.fechaRaw)) + '</td>' +
                 '<td>' + (refV ? esc(String(refV)) : '—') + '</td>' +
-                '<td class="admin-venta-col-articulo">' + esc(v.nombre) + '</td><td>' + esc(v.tipo) + '</td>' +
+                '<td class="admin-venta-col-articulo"><div class="admin-venta-art">' + thumbVenta(v, refV) +
+                '<span class="admin-venta-art-txt">' + esc(v.nombre) + '</span></div></td><td>' + esc(v.tipo) + '</td>' +
                 htmlPrecioVentaCelda(v) +
                 '<td>' + esc(v.talla) + '</td><td>' + esc(v.color) + '</td>' +
                 '<td>' + esc(v.segmento) + '</td><td>' + esc(v.cliente) + '</td>' +
