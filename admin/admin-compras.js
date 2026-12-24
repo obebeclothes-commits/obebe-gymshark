@@ -564,7 +564,8 @@
             mostrar = Ui.normalizarValorColumnaInventario(c, mostrar);
         }
         if (!editActivo) {
-            return '<td><span class="admin-inv-readonly">' + esc(mostrar) + '</span></td>';
+            var claseRo = c === idx.nombre ? ' admin-compras-readonly--nombre' : '';
+            return '<td><span class="admin-inv-readonly' + claseRo + '">' + esc(mostrar) + '</span></td>';
         }
         var colTotal = idx.total != null ? idx.total : 8;
         var colMargen = idx.margen != null ? idx.margen : 14;
