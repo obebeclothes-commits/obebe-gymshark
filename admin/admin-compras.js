@@ -21,6 +21,8 @@
     var avisoTimer = null;
     var subiendo = false;
     var syncEstado = { estado: 'idle', msg: '' };
+    /* Apartados (AA/AB) elegidos en modo Editar: se aplican solo al pulsar Guardar. */
+    var apartadosPendientes = {};
 
     function colAuditoria() {
         if (global.ObebeInventarioColumnas && ObebeInventarioColumnas.COL_AUDITORIA != null) {
@@ -84,7 +86,9 @@
         }, ms || 4000);
     }
 
-    function htmlSelectApartadoPiezas(f, qty, maxStock) {
+    function htmlSelectApartadoPiezas(f, qty, maxStock, editActivo) {
+        var pend = apartadosPendientes[f.id];
+        if (editActivo && pend) qty = parseInt(pend.qty, 10) || 0;
         var cur = qty > 0 ? qty : 0;
         var max = Math.max(0, Math.floor(maxStock || 0), cur);
         var opts = '<option value="">0</option>';
@@ -94,8 +98,8 @@
         }
         return '<td class="admin-compras-apartado-td">' +
             '<select class="admin-compras-apartado-qty" data-id="' + esc(f.id) + '"' +
-            (max < 1 ? ' disabled' : '') +
-            ' title="Piezas apartadas (máx. ' + max + ')">' + opts + '</select></td>';
+            (max < 1 || !editActivo ? ' disabled' : '') +
+            ' title="' + (editActivo ? 'Piezas apartadas (máx. ' + max + ')' : 'Pulsa Editar para modificar') + '">' + opts + '</select></td>';
     }
 
     function esc(s) {
@@ -517,9 +521,11 @@
         return out;
     }
 
-    function htmlSelectClienteApartado(f) {
+    function htmlSelectClienteApartado(f, editActivo) {
         var stored = String((f.celdas && f.celdas[COL_AA_APARTADO]) || '').trim();
         var delPedido = etiquetaClienteApartado(f);
+        var pend = apartadosPendientes[f.id];
+        if (editActivo && pend && !delPedido) stored = String(pend.cliente || '').trim();
         var actual = String(delPedido || stored || '').trim().toUpperCase();
         var clientes = listaClientesMayoreoCompras();
         if (actual && actual !== ETIQUETA_APARTADO_GENERICO && clientes.indexOf(actual) < 0) {
@@ -534,16 +540,17 @@
         var bloqueado = !!delPedido;
         return '<td class="admin-compras-aa-td">' +
             '<select class="admin-compras-aa-cliente" data-id="' + esc(f.id) + '"' +
-            (bloqueado ? ' disabled title="Apartado por un pedido de mayoreo"' : ' title="Quién lo apartó"') +
+            (bloqueado ? ' disabled title="Apartado por un pedido de mayoreo"'
+                : (!editActivo ? ' disabled title="Pulsa Editar para modificar"' : ' title="Quién lo apartó"')) +
             '>' + opts + '</select></td>';
     }
 
     function renderCeldaCompras(f, c, editActivo) {
         if (c === COL_AB_APARTADO) {
-            return htmlSelectApartadoPiezas(f, cantidadApartadoFila(f), stockFilaCompras(f));
+            return htmlSelectApartadoPiezas(f, cantidadApartadoFila(f), stockFilaCompras(f), editActivo);
         }
         if (c === COL_AA_APARTADO) {
-            return htmlSelectClienteApartado(f);
+            return htmlSelectClienteApartado(f, editActivo);
         }
         if (esColumnaAuditoria(c)) {
             var valAud = (f.celdas && f.celdas[c] != null) ? String(f.celdas[c]) : '';
@@ -1269,10 +1276,12 @@
                 snapshotEdicionCompras = null;
             }
             huboCambiosEnEdicion = false;
+            apartadosPendientes = {};
             editandoZona = ZONA_COMPRAS;
             pintar(root);
         });
         function ejecutarCancelarEdicion() {
+            apartadosPendientes = {};
             editandoZona = null;
             huboCambiosEnEdicion = false;
             if (snapshotEdicionCompras && global.ObebeComprasStore) {
@@ -1298,6 +1307,7 @@
                 });
                 return;
             }
+            apartadosPendientes = {};
             editandoZona = null;
             huboCambiosEnEdicion = false;
             snapshotEdicionCompras = null;
@@ -1307,6 +1317,21 @@
         if (canc) canc.addEventListener('click', cancelarEdicion);
         function guardarEdicion() {
             var now = Date.now();
+            Object.keys(apartadosPendientes).forEach(function (id) {
+                var f = filaPorId(id);
+                var pend = apartadosPendientes[id];
+                if (!f || !pend || etiquetaClienteApartado(f)) return;
+                var qty = parseInt(pend.qty, 10) || 0;
+                if (qty > 0) {
+                    setClienteApartado(f, pend.cliente || ETIQUETA_APARTADO_GENERICO);
+                    setCantidadApartado(f, qty);
+                } else {
+                    setCantidadApartado(f, 0);
+                }
+                f.actualizadoEn = now;
+                f.editadoManualEn = now;
+            });
+            apartadosPendientes = {};
             filas.forEach(function (f) {
                 syncFilaCompras(f);
             });
@@ -1440,32 +1465,37 @@
                 }
             });
         });
+        function marcarApartadoPendiente(id, fromQty) {
+            var tr = root.querySelector('tr[data-compras-id="' + id + '"]');
+            if (!tr) return;
+            var q = tr.querySelector('.admin-compras-apartado-qty');
+            var cl = tr.querySelector('.admin-compras-aa-cliente');
+            if (!q || !cl) return;
+            if (fromQty) {
+                if (parseInt(q.value, 10) > 0 && !cl.value) cl.value = ETIQUETA_APARTADO_GENERICO;
+                if (!(parseInt(q.value, 10) > 0)) cl.value = '';
+            } else if (cl.value && !(parseInt(q.value, 10) > 0)) {
+                q.value = '1';
+            } else if (!cl.value) {
+                q.value = '';
+            }
+            apartadosPendientes[id] = { qty: q.value, cliente: cl.value };
+            huboCambiosEnEdicion = true;
+        }
         root.querySelectorAll('.admin-compras-apartado-qty').forEach(function (inp) {
             if (inp._comprasApartadoBound) return;
             inp._comprasApartadoBound = true;
             inp.addEventListener('change', function () {
-                var f = filaPorId(inp.getAttribute('data-id'));
-                if (!f) return;
-                setCantidadApartado(f, inp.value);
-                var now = Date.now();
-                f.actualizadoEn = now;
-                f.editadoManualEn = now;
-                persistir();
-                pintar(root);
+                if (editandoZona !== ZONA_COMPRAS) return;
+                marcarApartadoPendiente(inp.getAttribute('data-id'), true);
             });
         });
         root.querySelectorAll('.admin-compras-aa-cliente').forEach(function (sel) {
             if (sel._comprasAaBound) return;
             sel._comprasAaBound = true;
             sel.addEventListener('change', function () {
-                var f = filaPorId(sel.getAttribute('data-id'));
-                if (!f) return;
-                setClienteApartado(f, sel.value);
-                var now = Date.now();
-                f.actualizadoEn = now;
-                f.editadoManualEn = now;
-                persistir();
-                pintar(root);
+                if (editandoZona !== ZONA_COMPRAS) return;
+                marcarApartadoPendiente(sel.getAttribute('data-id'), false);
             });
         });
         root.querySelectorAll('.admin-compras-cell').forEach(function (input) {
