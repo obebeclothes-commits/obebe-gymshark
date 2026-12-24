@@ -7159,5 +7159,10 @@ html[data-admin-theme="light"] .admin-po-edit.is-active {
     overflow-y: hidden;
     text-overflow: clip;
     white-space: nowrap;
-    scrollbar-width: thin;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.admin-compras-wrap .admin-compras-readonly--nombre::-webkit-scrollbar {
+    display: none;
 }
