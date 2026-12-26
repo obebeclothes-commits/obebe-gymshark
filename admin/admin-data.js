@@ -725,7 +725,10 @@
         return !!(fila && Number(fila.precioMayoreo50) > 0);
     }
 
-    /** unidadesTotales = piezas en el carrito del pedido */
+    /**
+     * Precio que se cobra en el pedido según piezas del carrito:
+     * 0 a 20 piezas → Mayoreo +20 · más de 20 → Mayoreo +50 · sin mayoreo → 10% off desde 20 piezas.
+     */
     function precioPedidoMayoreo(fila, unidadesTotales) {
         var retail = Number(fila && fila.precio) || 0;
         var m20 = Number(fila && fila.precioMayoreo) || 0;
@@ -733,26 +736,28 @@
         var tiene20 = !!(fila && fila.mayoreo && m20 > 0);
         var tiene50 = m50 > 0;
         var u = Math.max(0, unidadesTotales || 0);
-        var tier = 'intro';
+        var tier = 'retail';
         var precioCliente = retail;
         var nota = '';
 
-        if (u >= 50 && tiene50) {
+        if (u > 20 && tiene50) {
             tier = '50';
             precioCliente = m50;
             nota = 'Mayoreo +50';
-        } else if (u >= 20 && tiene20) {
+        } else if (tiene20) {
             tier = '20';
             precioCliente = m20;
             nota = 'Mayoreo +20';
-        } else if (tiene20) {
-            tier = 'retail';
-            precioCliente = retail;
-            nota = 'Mayoreo +20 desde 20 pzas.';
-        } else {
+        } else if (tiene50) {
+            tier = '50';
+            precioCliente = m50;
+            nota = 'Mayoreo +50';
+        } else if (u >= 20) {
             tier = '10off';
             precioCliente = Math.round(retail * 0.9);
-            nota = '10% off mayoreo';
+            nota = '10% off';
+        } else {
+            nota = '10% off desde 20 pzas.';
         }
         return {
             retail: retail,
@@ -763,11 +768,24 @@
         };
     }
 
+    /** Precio que se muestra en el catálogo de Pedidos (el 10% off solo se aplica en el carrito). */
+    function precioVistaCatalogoMayoreo(fila, unidadesTotales) {
+        var pr = precioPedidoMayoreo(fila, unidadesTotales);
+        var retail = pr.retail;
+        var m20 = Number(fila && fila.precioMayoreo) || 0;
+        var m50 = Number(fila && fila.precioMayoreo50) || 0;
+        if (pr.tier === 'retail' && retail > 0 && !(m20 > 0) && !(m50 > 0)) {
+            pr.precioCliente = Math.round(retail * 0.9);
+            pr.nota = '10% off (desde 20 pzas.)';
+            pr.ahorro = retail - pr.precioCliente;
+        }
+        return pr;
+    }
+
     function etiquetaTierPedido(unidades) {
-        if (unidades >= 50) return 'Tarifa +50 activa (' + unidades + ' pzas.)';
-        if (unidades >= 20) return 'Tarifa +20 activa (' + unidades + ' pzas.)';
-        if (unidades > 0) return 'Llevas ' + unidades + ' pzas. — +20 desde 20 · +50 desde 50';
-        return 'Agrega piezas para activar tarifas +20 / +50';
+        var u = Math.max(0, unidades || 0);
+        if (u > 20) return 'Tarifa Mayoreo +50 activa (' + u + ' pzas.)';
+        return 'Tarifa Mayoreo +20 (' + u + ' pzas.) · +50 con más de 20 · 10% off sin mayoreo desde 20';
     }
 
     function parseRef(val) {
@@ -6799,6 +6817,7 @@
         combinarEncabezadosInventario: combinarEncabezadosInventario,
         encabezadosInventarioActuales: encabezadosInventarioActuales,
         precioPedidoMayoreo: precioPedidoMayoreo,
+        precioVistaCatalogoMayoreo: precioVistaCatalogoMayoreo,
         etiquetaTierPedido: etiquetaTierPedido,
         esProductoMayoreo50: esProductoMayoreo50,
         formatoFechaLarga: function (isoOrMs) {

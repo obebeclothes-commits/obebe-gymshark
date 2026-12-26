@@ -183,6 +183,7 @@
                 nota: 'Mayoreo +20'
             };
         }
+        if (ObebeAdminData.precioVistaCatalogoMayoreo) return ObebeAdminData.precioVistaCatalogoMayoreo(r, unidadesCarrito);
         return ObebeAdminData.precioPedidoMayoreo(r, unidadesCarrito);
     }
 
@@ -1228,24 +1229,11 @@
                 var id = ObebeAdminData.idFilaInventario(r);
                 var img = imagenFila(r, filasInv);
                 var cands = candidatosImagenFila(r);
-                var pr = precioVistaItem(r, u + 1, modo);
+                var pr = precioVistaItem(r, u, modo);
                 var seg = r.segmento === 'Mujer' ? 'Mujer' : 'Hombre';
-                /* Siempre se ven los precios +20 y +50 del artículo; el cobro sigue la regla de piezas. */
-                var m20 = (r.mayoreo && (Number(r.precioMayoreo) || 0) > 0) ? Number(r.precioMayoreo) : 0;
-                var m50 = Number(r.precioMayoreo50) || 0;
-                var preciosLinea = '<span class="admin-ped-precios">Retail <s>' + fmt(pr.retail) + '</s>';
-                if (m20 > 0) {
-                    preciosLinea += ' · +20 ' + (modo === '20' ? '<strong>' + fmt(m20) + '</strong>' : fmt(m20));
-                }
-                if (m50 > 0) {
-                    preciosLinea += ' · +50 ' + (modo === '50' ? '<strong>' + fmt(m50) + '</strong>' : fmt(m50));
-                }
-                if (!m20 && !m50) {
-                    preciosLinea += ' → <strong>' + fmt(pr.precioCliente) + '</strong>';
-                } else if (modo !== '20' && modo !== '50') {
-                    preciosLinea += ' · Ahora <strong>' + fmt(pr.precioCliente) + '</strong>';
-                }
-                preciosLinea += '</span>';
+                /* Un solo precio de mayoreo: +20 hasta 20 piezas, +50 con más de 20. */
+                var preciosLinea = '<span class="admin-ped-precios"><s>' + fmt(pr.retail) + '</s>' +
+                    ' → <strong>' + fmt(pr.precioCliente) + '</strong></span>';
                 var earlyTag = (r.soloComprasEarly || (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.esEarlyAccessFila(r)))
                     ? '<span class="admin-tag admin-tag-warn">Próximo</span>' : '';
                 var imgHtml = img
