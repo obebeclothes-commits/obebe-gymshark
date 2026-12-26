@@ -2131,6 +2131,13 @@
             var idxRef = idxInventario().imagen != null ? idxInventario().imagen : 0;
             var r = parseInt(f.celdas && f.celdas[idxRef], 10);
             if (apartadas(r)) return false;
+            /* Apartado manual (AA/AB) en Compras: no se ofrece en early access. */
+            if (f.apartadoManual) return false;
+            var ab = String((f.celdas && f.celdas[27]) || '').trim().toLowerCase();
+            if ((/^\d+$/.test(ab) && parseInt(ab, 10) > 0) ||
+                ab === 'si' || ab === 'sí' || ab === 'true' || ab === 'x' || ab === 'apartado') return false;
+            var aa = String((f.celdas && f.celdas[26]) || '').trim();
+            if (aa) return false;
             return true;
         });
         if (!compras.length) return filasInv;

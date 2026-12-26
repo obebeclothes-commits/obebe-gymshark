@@ -468,7 +468,12 @@
         var Store = global.ObebeComprasStore;
         if (!Store || !Store.getAll) return [];
         return Store.getAll().filter(function (c) {
-            return c && c.earlyAccess && !c.enTienda;
+            if (!c || !c.earlyAccess || c.enTienda) return false;
+            /* Lo apartado en Compras (AA/AB) no se publica en early access. */
+            if (c.apartadoManual) return false;
+            var celdas = c.celdas || [];
+            if (String(celdas[26] || '').trim() || String(celdas[27] || '').trim()) return false;
+            return true;
         });
     }
 

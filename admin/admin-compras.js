@@ -307,6 +307,7 @@
         var refs = [];
         filas.forEach(function (f) {
             if (!f || !f.earlyAccess || f.enTienda) return;
+            if (f.apartadoManual || celdaApartadoMarcada(f)) return;
             var r = refNumeroFila(f);
             if (!isNaN(r) && r > 0) refs.push(r);
         });
@@ -1336,12 +1337,11 @@
                 syncFilaCompras(f);
             });
             persistir();
+            sincronizarEarlyStoreDesdeFilas();
             snapshotEdicionCompras = null;
             huboCambiosEnEdicion = false;
             editandoZona = null;
-            if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.flushPushCompras) {
-                ObebeAdminModulosCloud.flushPushCompras();
-            }
+            republicarEarlySiHay();
             pintar(root);
         }
         var guard = root.querySelector('#adminComprasGuardar');
@@ -1438,8 +1438,22 @@
             if (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.flushPushCompras) {
                 ObebeAdminModulosCloud.flushPushCompras();
             }
+            sincronizarEarlyStoreDesdeFilas();
+            republicarEarlySiHay();
             setAvisoTemporal('Apartados: ' + objetivo.length + ' artículo(s), ' + piezas + ' pieza(s).', root, 5000);
         });
+    }
+
+    /** Vuelve a publicar early access (las filas apartadas salen de la lista). */
+    function republicarEarlySiHay() {
+        if (!hayEarlyAccessEnCompras()) return;
+        if (global.ObebeAdminMayoreoCloud && global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.flushPushCompras) {
+            ObebeAdminModulosCloud.flushPushCompras().catch(function () { return null; }).then(function () {
+                if (ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty();
+            });
+        } else if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) {
+            ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty();
+        }
     }
 
     function bindCeldas(root) {
@@ -2339,6 +2353,7 @@
                 aplicarDetectadas();
                 limpiarFilasViejasUnaVez();
                 sanearEarlyNubeUnaVez();
+                if (hayEarlyAccessEnCompras()) republicarEarlySiHay();
                 return recuperarComprasDesdeInventario().then(function () {
                     if (sesion !== mountSesion || !container) return;
                     if (!usuarioEditandoCeldaEnDom(container)) {
