@@ -785,14 +785,17 @@
         if (!b) return a;
         var manA = Number(a.editadoManualEn) || 0;
         var manB = Number(b.editadoManualEn) || 0;
+        /* Manda la edición más reciente. Con la misma marca gana la fila que cambió después
+           (antes, early access o apartar quedaban igual que la nube y la nube los borraba). */
         if (manA || manB) {
-            return manB > manA ? b : a;
+            if (manB !== manA) return manB > manA ? b : a;
+            if (tsRegistro(b) !== tsRegistro(a)) return tsRegistro(b) > tsRegistro(a) ? b : a;
         }
         var datA = tieneDatosUsuarioCompra(a);
         var datB = tieneDatosUsuarioCompra(b);
         if (datA && !datB) return a;
         if (datB && !datA) return b;
-        return tsRegistro(b) > tsRegistro(a) ? b : a;
+        return tsRegistro(b) >= tsRegistro(a) ? b : a;
     }
 
     function filtrarComprasBorradas(lista, borradas) {

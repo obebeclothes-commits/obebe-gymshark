@@ -1984,6 +1984,7 @@
                     f.earlyAccess = false;
                     f.earlyAccessEn = null;
                     f.actualizadoEn = Date.now();
+                    f.editadoManualEn = f.actualizadoEn;
                 }
             });
             if (global.ObebeComprasEarlyStore && refs.length) {
@@ -1992,15 +1993,15 @@
             sincronizarEarlyStoreDesdeFilas();
             persistir();
             setAvisoTemporal('Early access quitado en ' + n + ' artículo(s).', root, 5000);
-            var pushQuitar = (global.ObebeAdminModulosCloud &&
-                ObebeAdminModulosCloud.pushComprasAhora)
+            var pushQuitar = (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.pushComprasAhora)
                 ? ObebeAdminModulosCloud.pushComprasAhora()
                 : Promise.resolve({ ok: true });
-            var pubQuitar = (global.ObebeAdminMayoreoCloud &&
-                ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty)
-                ? ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty({ forzarVacio: true })
-                : Promise.resolve({ ok: true });
-            Promise.all([pushQuitar, pubQuitar]).catch(function () { /* ignore */ })
+            pushQuitar.catch(function () { return null; }).then(function () {
+                if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) {
+                    return ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty({ forzarVacio: true });
+                }
+                return { ok: true };
+            }).catch(function () { /* ignore */ })
                 .then(function () {
                     document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
                 });
@@ -2039,6 +2040,7 @@
                 f.earlyAccess = true;
                 f.earlyAccessEn = t;
                 f.actualizadoEn = t;
+                f.editadoManualEn = t;
                 f.earlyAccessSuspendidoPorPedido = false;
                 f.mayoreoPublicarPendiente = false;
                 asignarFotoColJ(f);
@@ -2054,18 +2056,23 @@
                 5000
             );
             subiendo = false;
-            var pushCompras = (global.ObebeAdminModulosCloud &&
-                ObebeAdminModulosCloud.pushComprasAhora)
+            /* Primero sube Compras y luego publica la lista early; si no, la otra pestaña o un
+               sync en paralelo podía publicar la lista vieja (vacía). */
+            var pushCompras = (global.ObebeAdminModulosCloud && ObebeAdminModulosCloud.pushComprasAhora)
                 ? ObebeAdminModulosCloud.pushComprasAhora()
                 : Promise.resolve({ ok: true });
-            var pubEarly = (global.ObebeAdminMayoreoCloud &&
-                ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty)
-                ? ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty()
-                : Promise.resolve({ ok: true });
-            Promise.all([pushCompras, pubEarly]).catch(function () { /* local ya marcado */ })
-                .then(function () {
-                    document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
-                });
+            pushCompras.catch(function () { return null; }).then(function () {
+                if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty) {
+                    return ObebeAdminMayoreoCloud.publicarComprasEarlyParaNaty();
+                }
+                return { ok: true };
+            }).then(function (res) {
+                if (res && res.ok === false && !res.offline) {
+                    setAvisoTemporal('No se pudo publicar early access: ' + (res.error || 'error de red') +
+                        '. Se reintenta al abrir Compras.', root, 8000);
+                }
+                document.dispatchEvent(new CustomEvent('obebe-compras-early-access'));
+            }).catch(function () { /* local ya marcado */ });
         });
     }
 
