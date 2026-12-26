@@ -1230,11 +1230,22 @@
                 var cands = candidatosImagenFila(r);
                 var pr = precioVistaItem(r, u + 1, modo);
                 var seg = r.segmento === 'Mujer' ? 'Mujer' : 'Hombre';
-                var preciosLinea = '<span class="admin-ped-precios"><s>' + fmt(pr.retail) + '</s>';
-                if (modo === '50' && (pr.precioMayoreo20 || 0) > 0) {
-                    preciosLinea += ' · <s>' + fmt(pr.precioMayoreo20) + '</s>';
+                /* Siempre se ven los precios +20 y +50 del artículo; el cobro sigue la regla de piezas. */
+                var m20 = (r.mayoreo && (Number(r.precioMayoreo) || 0) > 0) ? Number(r.precioMayoreo) : 0;
+                var m50 = Number(r.precioMayoreo50) || 0;
+                var preciosLinea = '<span class="admin-ped-precios">Retail <s>' + fmt(pr.retail) + '</s>';
+                if (m20 > 0) {
+                    preciosLinea += ' · +20 ' + (modo === '20' ? '<strong>' + fmt(m20) + '</strong>' : fmt(m20));
                 }
-                preciosLinea += ' → <strong>' + fmt(pr.precioCliente) + '</strong></span>';
+                if (m50 > 0) {
+                    preciosLinea += ' · +50 ' + (modo === '50' ? '<strong>' + fmt(m50) + '</strong>' : fmt(m50));
+                }
+                if (!m20 && !m50) {
+                    preciosLinea += ' → <strong>' + fmt(pr.precioCliente) + '</strong>';
+                } else if (modo !== '20' && modo !== '50') {
+                    preciosLinea += ' · Ahora <strong>' + fmt(pr.precioCliente) + '</strong>';
+                }
+                preciosLinea += '</span>';
                 var earlyTag = (r.soloComprasEarly || (global.ObebeComprasEarlyStore && ObebeComprasEarlyStore.esEarlyAccessFila(r)))
                     ? '<span class="admin-tag admin-tag-warn">Próximo</span>' : '';
                 var imgHtml = img
