@@ -1132,30 +1132,26 @@
         hit.todos[hit.idx] = p;
         setPedidos(hit.todos);
         var despuesPub = findPedido(pedidoId).pedido || p;
-        if (global.ObebeAdminData && global.ObebeAdminData.descontarStockPedidoMayoreo) {
-            var optsStock = { silent: true };
-            if (despuesPub.stockInventarioObebeAplicado) optsStock.soloItemsNuevos = true;
-            return ObebeAdminData.descontarStockPedidoMayoreo(despuesPub, optsStock).then(function (sr) {
-                var fin = {
-                    ok: true,
-                    pedido: findPedido(pedidoId).pedido || despuesPub,
-                    stockObebe: sr,
-                    inventarioPublicado: 0
-                };
-                if (!global.ObebeAdminData || !ObebeAdminData.sincronizarInventarioConPedidosMayoreo) {
-                    return fin;
-                }
-                return ObebeAdminData.sincronizarInventarioConPedidosMayoreo({ silent: true }).then(function () {
-                    return fin;
-                }).catch(function () {
-                    return fin;
-                });
-            });
-        }
-        return Promise.resolve({
+        /* El stock no se descuenta al enviar la respuesta: las piezas siguen apartadas (AA/AB)
+           hasta que se confirme la venta. */
+        var fin = {
             ok: true,
             pedido: despuesPub,
+            stockObebe: { ok: true, omitido: true, count: 0 },
             inventarioPublicado: 0
+        };
+        if (!global.ObebeAdminData || !ObebeAdminData.sincronizarInventarioConPedidosMayoreo) {
+            return Promise.resolve(fin);
+        }
+        return ObebeAdminData.sincronizarInventarioConPedidosMayoreo({ silent: true }).then(function () {
+            if (ObebeAdminData.liberarApartadosMayoreoAhora) {
+                return ObebeAdminData.liberarApartadosMayoreoAhora();
+            }
+            return null;
+        }).then(function () {
+            return fin;
+        }).catch(function () {
+            return fin;
         });
     }
 
@@ -1173,7 +1169,7 @@
         if (!global.ObebeAdminData || !global.ObebeAdminData.registrarVentasDesdePedidoMayoreo) {
             return Promise.resolve({ ok: false, error: 'Registro de ventas no disponible.' });
         }
-        /** No publicar Compras en inventario Obebe al confirmar venta (apartados / AA siguen solo en Compras). */
+        /** Al confirmar: se descuenta el stock y se registra la venta. AA/AB se liberan si ya no hay otro pedido. */
         var ventaP = ObebeAdminData.registrarVentasDesdePedidoMayoreo(findPedido(pedidoId).pedido || p, { fechaRaw: opts.fechaRaw }).then(function (res) {
             if (res && res.ok === false && !res.lineas) return res;
             if (!res || !res.ok) return res || { ok: false, error: 'Error al registrar venta.' };
@@ -1193,14 +1189,22 @@
                 pedido: findPedido(pedidoId).pedido || pedidoAct,
                 soloLocal: !!res.soloLocal
             };
-            if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.pushMayoreoNatyNow) {
-                return ObebeAdminMayoreoCloud.pushMayoreoNatyNow().then(function () {
-                    return fin;
-                }).catch(function () {
-                    return fin;
-                });
+            var liberar = Promise.resolve();
+            if (global.ObebeAdminData && ObebeAdminData.liberarApartadosPedidoVendido) {
+                liberar = ObebeAdminData.liberarApartadosPedidoVendido(pedidoAct);
+            } else if (global.ObebeAdminData && ObebeAdminData.liberarApartadosMayoreoAhora) {
+                liberar = ObebeAdminData.liberarApartadosMayoreoAhora();
             }
-            return fin;
+            return liberar.catch(function () { return null; }).then(function () {
+                if (global.ObebeAdminMayoreoCloud && ObebeAdminMayoreoCloud.pushMayoreoNatyNow) {
+                    return ObebeAdminMayoreoCloud.pushMayoreoNatyNow().then(function () {
+                        return fin;
+                    }).catch(function () {
+                        return fin;
+                    });
+                }
+                return fin;
+            });
         });
         if (global.ObebeAdminData.descontarStockPedidoMayoreo && !p.stockInventarioObebeAplicado) {
             return global.ObebeAdminData.descontarStockPedidoMayoreo(p, { silent: true }).then(function (sr) {
@@ -2297,16 +2301,10 @@
             });
         });
         return chain.then(function (acc) {
-            var stockP = Promise.resolve();
-            if (global.ObebeAdminData && global.ObebeAdminData.aplicarStockPendientePedidosMayoreo) {
-                stockP = ObebeAdminData.aplicarStockPendientePedidosMayoreo();
-            }
-            return stockP.then(function () {
-                try {
-                    localStorage.setItem(KEY_INV_SOLO_VENTA_CONFIRMADA, String(Date.now()));
-                } catch (e) { /* ignore */ }
-                return Object.assign({ ok: true, migracion: true }, acc);
-            });
+            try {
+                localStorage.setItem(KEY_INV_SOLO_VENTA_CONFIRMADA, String(Date.now()));
+            } catch (e) { /* ignore */ }
+            return Object.assign({ ok: true, migracion: true }, acc);
         });
     }
 

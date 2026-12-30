@@ -3954,8 +3954,9 @@
 
     function aplicarStockPendientePedidosMayoreo() {
         var todos = leerPedidosMayoreoLocal();
+        /* Solo reintenta el descuento si la venta ya se confirmó y el stock no alcanzó a bajarse. */
         var pend = todos.filter(function (p) {
-            return p.estado === 'revisado' && !p.stockInventarioObebeAplicado;
+            return p.ventaRetailRegistradaEn && !p.stockInventarioObebeAplicado;
         });
         var aplicados = 0;
         var chain = Promise.resolve();
@@ -3985,33 +3986,9 @@
         return refs;
     }
 
-    /** Si la respuesta fue Sí hay pero el stock sigue >0 (legacy/duplicado), forzar 0 en inventario. */
-    function asegurarStockCeroRefsSiHayMayoreo(opts) {
-        opts = opts || {};
-        var refs = mapaRefsSiHayMayoreoActivos();
-        var keys = Object.keys(refs);
-        if (!keys.length) {
-            return Promise.resolve({ ok: true, corregidos: 0 });
-        }
-        var porFila = {};
-        (estado.filas || []).forEach(function (f) {
-            var ref = refDeFilaInventario(f);
-            if (!refs[String(ref)]) return;
-            if (refConRestockManualPermitido(ref)) return;
-            var row = filaSheetInventario(f);
-            if (!row || !f.stock || f.stock <= 0) return;
-            porFila[row] = 0;
-        });
-        var updates = Object.keys(porFila).map(function (k) {
-            return { row: parseInt(k, 10), stock: porFila[k] };
-        });
-        if (!updates.length) {
-            return Promise.resolve({ ok: true, corregidos: 0 });
-        }
-        return aplicarUpdatesStockSecuencial(updates, opts).then(function (res) {
-            sincronizarHistoricoInventario(estado.filas);
-            return Object.assign({ ok: true, corregidos: updates.length }, res);
-        });
+    /** El stock ya no se pone en 0 al responder Sí hay: se descuenta al confirmar la venta. */
+    function asegurarStockCeroRefsSiHayMayoreo() {
+        return Promise.resolve({ ok: true, omitido: true, corregidos: 0 });
     }
 
     var KEY_ELIMINAR_APARTADOS_SIN_HIST = 'obebe_inv_eliminar_apartados_vendidos_20261201a';
@@ -5283,7 +5260,7 @@
             });
         });
 
-        /* 2) Desaparta lo que ya no está en ningún pedido. */
+        /* 2) Desaparta lo que ya no está en ningún pedido. APARTADO manual no se toca. */
         filas.forEach(function (f) {
             var r = refDe(f);
             if (!r) return;
@@ -5347,6 +5324,53 @@
                 console.warn('[admin-data] liberar apartados', eLib);
             }
         }, 1500);
+    }
+
+    /**
+     * Tras confirmar la venta: quita AA/AB del cliente en las refs de ese pedido
+     * si ningún otro pedido abierto las sigue apartando. No toca APARTADO manual.
+     */
+    function liberarApartadosPedidoVendido(pedido) {
+        pedido = pedido || {};
+        var store = global.ObebeMayoreoPedidosStore;
+        var actual = (store && store.mapaApartadosMayoreo) ? store.mapaApartadosMayoreo() : {};
+        var idx = idxInventario();
+        var colRef = idx.imagen != null ? idx.imagen : 0;
+        var colAa = (global.ObebeInventarioColumnas && ObebeInventarioColumnas.COL_AA_APARTADO != null)
+            ? ObebeInventarioColumnas.COL_AA_APARTADO : 26;
+        var colAb = (global.ObebeInventarioColumnas && ObebeInventarioColumnas.COL_AB_APARTADO != null)
+            ? ObebeInventarioColumnas.COL_AB_APARTADO : 27;
+        var refs = {};
+        (pedido.items || []).forEach(function (it) {
+            if (!it || it.disponibilidad !== 'si') return;
+            var r = parseInt(it.ref, 10);
+            if (!isNaN(r) && r > 0) refs[String(r)] = true;
+        });
+        var updates = [];
+        var cambios = [];
+        (estado.filas || []).forEach(function (f) {
+            var r = parseInt(f && f.celdas ? f.celdas[colRef] : '', 10);
+            if (!r || !refs[String(r)] || actual[String(r)]) return;
+            var aa = String(f.celdas[colAa] == null ? '' : f.celdas[colAa]).trim();
+            if (!aa || aa.toUpperCase() === 'APARTADO') return;
+            var dbId = parseInt(f.inventarioDbId, 10) || 0;
+            var rowRef = dbId || parseInt(f.filaSheet, 10) || 0;
+            if (!rowRef) return;
+            updates.push({ row: rowRef, col: colAa + 1, value: '', inventarioDbId: dbId || undefined });
+            updates.push({ row: rowRef, col: colAb + 1, value: '', inventarioDbId: dbId || undefined });
+            cambios.push(f);
+        });
+        if (!updates.length) return Promise.resolve({ ok: true, liberados: 0 });
+        return updateCellsEnChunks(updates, 40, { silent: true }).then(function () {
+            cambios.forEach(function (f) {
+                f.celdas[colAa] = '';
+                f.celdas[colAb] = '';
+            });
+            guardarCacheInventarioLocal();
+            return { ok: true, liberados: cambios.length };
+        }).catch(function (err) {
+            return { ok: false, error: (err && err.message) || String(err) };
+        });
     }
 
     /** Ejecuta ya la sincronización de apartados (sin esperar el retardo) y espera a que termine. */
@@ -6660,6 +6684,7 @@
         liberarApartadosMayoreoHuerfanos: liberarApartadosMayoreoHuerfanos,
         programarLiberarApartadosMayoreo: programarLiberarApartadosMayoreo,
         liberarApartadosMayoreoAhora: liberarApartadosMayoreoAhora,
+        liberarApartadosPedidoVendido: liberarApartadosPedidoVendido,
         snapshotInventarioCacheLocal: snapshotInventarioCacheLocal,
         cargarVentas: cargarVentas,
         calcularPerfilesClientes: calcularPerfilesClientes,

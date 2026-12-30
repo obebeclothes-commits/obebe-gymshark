@@ -115,27 +115,47 @@
      * Piezas con stock que NO están ya apartadas en un pedido activo
      * (`excluirPedidoId` = pedido que se está editando, para no descontar lo suyo).
      */
+    function totalPiezasCatalogo(list) {
+        return (list || []).reduce(function (suma, r) {
+            var n = Number(r && r.stock);
+            if (!isFinite(n) || n < 0) n = 0;
+            return suma + n;
+        }, 0);
+    }
+
     function catalogoConStock(filas, excluirPedidoId) {
         var apart = global.ObebeMayoreoPedidosStore && ObebeMayoreoPedidosStore.mapaApartadosMayoreo
             ? ObebeMayoreoPedidosStore.mapaApartadosMayoreo(excluirPedidoId)
             : {};
         function nrm(v) { return String(v == null ? '' : v).trim().toUpperCase(); }
-        return (filas || []).filter(function (r) {
+        return (filas || []).map(function (r) {
             var stock = r.stock || 0;
-            if (stock <= 0) return false;
-            if (r.soloComprasEarly) return true;
-            var ref = parseInt(r.ref, 10);
-            var info = !isNaN(ref) && ref > 0 ? apart[String(ref)] : null;
-            if (!info) return true;
-            var tomadas = 0;
-            (info.lineas || []).forEach(function (l) {
-                var sinTC = !nrm(l.talla) && !nrm(l.color);
-                if (sinTC || (nrm(l.talla) === nrm(r.talla) && nrm(l.color) === nrm(r.color))) {
-                    tomadas += l.cantidad || 0;
+            var aa = String((r.celdas && r.celdas[26]) || '').trim().toUpperCase();
+            /* APARTADO manual: piezas que aún no llegan. No se ofrecen. */
+            if (aa === 'APARTADO') {
+                stock = Math.max(0, stock - (parseInt(r.apartadoCantidad, 10) || stock));
+            }
+            if (stock <= 0) return null;
+            if (!r.soloComprasEarly) {
+                var ref = parseInt(r.ref, 10);
+                var info = !isNaN(ref) && ref > 0 ? apart[String(ref)] : null;
+                if (info) {
+                    var tomadas = 0;
+                    (info.lineas || []).forEach(function (l) {
+                        var sinTC = !nrm(l.talla) && !nrm(l.color);
+                        if (sinTC || (nrm(l.talla) === nrm(r.talla) && nrm(l.color) === nrm(r.color))) {
+                            tomadas += l.cantidad || 0;
+                        }
+                    });
+                    stock = stock - tomadas;
                 }
-            });
-            return stock - tomadas > 0;
-        });
+            }
+            if (stock <= 0) return null;
+            if (stock === (r.stock || 0)) return r;
+            var copia = Object.assign({}, r);
+            copia.stock = stock;
+            return copia;
+        }).filter(Boolean);
     }
 
     function filtrarModoMayoreo(list, modo) {
@@ -714,7 +734,7 @@
             if (elM) elM.innerHTML = htmlCheckboxGrupo('adminPedFiltroMarcas', 'marca', op.marcas, prevM);
             var cnt = document.getElementById('adminPedContador');
             if (cnt) {
-                var n = filtrarCatalogo(true).length;
+                var n = totalPiezasCatalogo(filtrarCatalogo(true));
                 cnt.textContent = n + ' artículo(s)';
             }
         }
@@ -1211,7 +1231,7 @@
             var list = filtrarCatalogo(false);
             var cnt = document.getElementById('adminPedContador');
             if (cnt) {
-                cnt.textContent = list.length + ' artículo(s)' +
+                cnt.textContent = totalPiezasCatalogo(list) + ' artículo(s)' +
                     (list.length > MAX_CATALOGO ? ' (mostrando ' + MAX_CATALOGO + ')' : '');
             }
             if (!list.length) {
@@ -1823,7 +1843,7 @@
                     var pidVenta = ventaConf.getAttribute('data-pedido-id');
                     ObebeAdminDialog.pedirFecha({
                         title: '¿Confirmar compra?',
-                        message: 'Se registrará la venta con los artículos marcados como Sí hay.',
+                        message: 'Se quitará del stock y se registrará la venta con los artículos marcados como Sí hay.',
                         label: '¿En qué fecha fue la venta?',
                         confirmText: 'Confirmar compra',
                         cancelText: 'Cancelar'
@@ -1844,7 +1864,7 @@
                                     message: (rV.soloLocal
                                         ? 'Guardado en este navegador (' + n + ' línea(s)).'
                                         : n + ' línea(s) en Ventas con fecha ' + fechaVenta + '.') +
-                                        ' El stock ya está en el inventario de ' + nombreClienteDePedido(pidVenta) + ' (sincronizado).',
+                                        ' El stock se descontó del inventario.',
                                     confirmText: 'Listo'
                                 }).then(function () { actualizarVistaPedidos(); });
                             });

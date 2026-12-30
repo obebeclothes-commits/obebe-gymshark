@@ -859,11 +859,17 @@
         return !!(f.earlyAccessSuspendidoPorPedido || filaApartadaMayoreo(f) || etiquetaClienteApartado(f));
     }
 
+    function filaApartadoManualCompras(f) {
+        if (!f || f.enTienda) return false;
+        var aa = String((f.celdas && f.celdas[COL_AA_APARTADO]) || '').trim();
+        return !!(f.apartadoManual || cantidadApartadoFila(f) > 0 || aa);
+    }
+
     function filtrarCandidatasSubirInventario(lista) {
         return (lista || []).filter(function (f) {
             if (!f || f.enTienda) return false;
-            /* Apartadas por mayoreo también suben al stock (AA/AB las ocultan de la web). */
-            if (filaApartadaPorClienteMayoreo(f)) return true;
+            /* Apartadas (APARTADO, NATY u otro cliente) también suben, con AA y AB. */
+            if (filaApartadaPorClienteMayoreo(f) || filaApartadoManualCompras(f)) return true;
             return !!f.earlyAccess;
         });
     }
@@ -1572,9 +1578,14 @@
         if (foto.indexOf('compras/') === 0) celdas[9] = '';
         var qtyApart = cantidadApartadoFila(fila);
         var etqMayoreo = etiquetaClienteApartado(fila);
+        var aaCompras = String(celdas[COL_AA_APARTADO] || '').trim();
         if (etqMayoreo) {
             /* Apartada por cliente mayoreo: sube al stock con AA = cliente, AB = piezas. */
             celdas[COL_AA_APARTADO] = etqMayoreo;
+            if (qtyApart < 1) qtyApart = 1;
+        } else if (aaCompras) {
+            /* APARTADO manual u otro cliente marcado en Compras: se conserva tal cual. */
+            celdas[COL_AA_APARTADO] = aaCompras.toUpperCase();
             if (qtyApart < 1) qtyApart = 1;
         }
         if (qtyApart > 0) {
@@ -2104,7 +2115,7 @@
         }).length;
         var msg = 'Se publican ' + n + ' artículo(s) en inventario y salen de Compras.';
         if (nApart) {
-            msg += ' ' + nApart + ' apartado(s)';
+            msg += ' ' + nApart + ' apartado(s) suben con quién los apartó (AA) y la cantidad (AB). El stock se descuenta al confirmar la venta.';
         }
         ObebeAdminDialog.pedirFecha({
             title: '¿Subir a inventario?',
@@ -2127,12 +2138,22 @@
             pintar(root);
             enviarAlInventario(payload).then(function () {
                 var nPub = marcarComprasPublicadasEnTienda(candidatas);
-                subiendo = false;
-                setAvisoTemporal(
-                    'Se vació Compras (' + nPub + ' artículo(s) ya subidos a inventario).',
-                    root,
-                    4000
-                );
+                var recarga = (global.ObebeAdminData && ObebeAdminData.cargarInventario)
+                    ? ObebeAdminData.cargarInventario(true)
+                    : Promise.resolve();
+                return recarga.then(function () {
+                    if (global.ObebeAdminData && ObebeAdminData.liberarApartadosMayoreoAhora) {
+                        return ObebeAdminData.liberarApartadosMayoreoAhora();
+                    }
+                    return null;
+                }).then(function () {
+                    subiendo = false;
+                    setAvisoTemporal(
+                        'Se vació Compras (' + nPub + ' artículo(s) ya subidos a inventario).',
+                        root,
+                        4000
+                    );
+                });
             }).catch(function (err) {
                 subiendo = false;
                 aviso = (err && err.message) || 'No se pudo subir al inventario.';

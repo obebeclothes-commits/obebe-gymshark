@@ -1469,6 +1469,15 @@ function textoContadorArticulos(cantidad) {
     return n === 1 ? '1 artículo' : n + ' artículos';
 }
 
+/** Piezas totales (suma de stock), no fichas únicas. */
+function totalPiezasArticulos(lista) {
+    return (lista || []).reduce(function(suma, p) {
+        var n = Number(p && p.stock);
+        if (!isFinite(n) || n < 0) n = 0;
+        return suma + n;
+    }, 0);
+}
+
 function escaparHtmlTitulo(texto) {
     return String(texto || '')
         .replace(/&/g, '&amp;')
@@ -1518,7 +1527,7 @@ function actualizarContadorArticulos(cantidad) {
 // Aplicar búsqueda por nombre (si hay input de búsqueda) y renderizar
 function aplicarBusquedaYRenderizar(productosFiltrados) {
     var visibles = aplicarBusquedaNombre(productosFiltrados);
-    actualizarContadorArticulos(visibles.length);
+    actualizarContadorArticulos(totalPiezasArticulos(visibles));
     renderizarProductos(visibles);
     actualizarFiltroGeneroNuevoStockUI();
 }
